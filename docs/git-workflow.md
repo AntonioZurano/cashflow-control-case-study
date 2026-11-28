@@ -17,7 +17,7 @@ CashFlow Control (repositorio privado de produccion) y este caso de estudio publ
 ```text
 issue
   ↓
-docs/sql-and-technical-evidence   (o feature/* / fix/*)
+docs/*   (o feature/* / fix/*)
   ↓
 pull request hacia development
   ↓
@@ -25,9 +25,9 @@ revision y validacion
   ↓
 merge en development
   ↓
-preparacion de release
+promocion controlada a main
   ↓
-merge controlado en main
+(en el privado) release/tag y despliegue controlado
 ```
 
 ## Buenas practicas aplicadas
@@ -35,13 +35,13 @@ merge controlado en main
 1. No trabajar directamente sobre `main`.
 2. Revisar el diff completo antes de abrir la PR.
 3. Ejecutar pruebas relevantes (Vitest / scripts / checklist manual) antes del merge.
-4. En el privado: versionado SemVer y despliegue solo desde `main`.
+4. En el privado: versionado SemVer y despliegue solo desde un tag publicado a partir de `main`.
 5. Rollback: restaurar backup SQLite previo al despliegue y revertir el servicio si hace falta.
 6. Proteger produccion: sin cambios de version, tags o restore sin decision humana explicita.
 
-## Evidencia de esta mejora documental
+## Evidencia historica (ejemplo)
 
-Esta propia ampliacion del caso de estudio sigue el flujo anterior:
+Ejemplo **historico** de una ampliacion documental temprana de este repositorio publico (no es la rama activa actual):
 
 | Paso | Evidencia |
 | ---- | --------- |
