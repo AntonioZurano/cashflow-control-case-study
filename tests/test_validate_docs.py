@@ -1,0 +1,424 @@
+"""Tests for scripts/validate_docs.py using synthetic fixtures only.
+
+Fake secrets are assembled at runtime so that this file never contains a
+literal match for the privacy patterns it exercises.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import validate_docs as vd  # noqa: E402
+
+VALID_SVG = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+    'width="10" height="10" viewBox="0 0 10 10">\n'
+    '  <defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs>\n'
+    '  <rect width="10" height="10" fill="url(#g)" style="stroke: #000"/>\n'
+    '  <use xlink:href="#g"/>\n'
+    "</svg>\n"
+)
+VALID_CSV = "fecha;operacion;importe;notas\n2026-01-02;Compra;-12,50;demo\n2026-01-03;Abono;30,00;\n"
+
+
+def fake_github_token() -> str:
+    return "gh" + "p_" + "A1b2C3d4E5" * 4
+
+
+def fake_aws_key() -> str:
+    return "AK" + "IA" + "ZZZZEXAMPLE77777"
+
+
+def fake_private_key() -> str:
+    dashes = "-" * 5
+    return (
+        f"{dashes}BEGIN " + "PRIVATE KEY" + f"{dashes}\n"
+        "MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA\n"
+        f"{dashes}END " + "PRIVATE KEY" + f"{dashes}\n"
+    )
+
+
+def fake_secret_value() -> str:
+    return "Zq8v" + "N2pLr5tWx9"
+
+
+class RepoFixture:
+    """Temporary directory holding a synthetic repository."""
+
+    def __init__(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.files: list[str] = []
+
+    def write(self, path: str, content: str | bytes) -> None:
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, bytes):
+            target.write_bytes(content)
+        else:
+            target.write_text(content, encoding="utf-8")
+        if path not in self.files:
+            self.files.append(path)
+
+    def cleanup(self) -> None:
+        self._tmp.cleanup()
+
+
+class FixtureTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.repo = RepoFixture()
+        self.addCleanup(self.repo.cleanup)
+
+    def links(self) -> vd.CheckResult:
+        return vd.check_links(self.repo.root, sorted(self.repo.files))
+
+    def messages(self, result: vd.CheckResult) -> list[str]:
+        return [finding.format() for finding in result.findings]
+
+
+class SlugTests(unittest.TestCase):
+    def test_slugify_handles_accents_punctuation_and_case(self) -> None:
+        self.assertEqual(vd.slugify("Visión general"), "visión-general")
+        self.assertEqual(vd.slugify("API: códigos & errores"), "api-códigos--errores")
+        self.assertEqual(vd.slugify("snake_case y 2 espacios"), "snake_case-y-2-espacios")
+
+    def test_slugger_suffixes_duplicates(self) -> None:
+        slugger = vd.HeadingSlugger()
+        self.assertEqual([slugger.slug("Intro"), slugger.slug("Intro"), slugger.slug("Intro")],
+                         ["intro", "intro-1", "intro-2"])
+
+
+class LinkTests(FixtureTestCase):
+    def test_valid_links_and_images(self) -> None:
+        self.repo.write("README.md", "# T\n\n[Doc](docs/guide.md) ![Img](assets/a.svg) [Dir](docs/)\n")
+        self.repo.write("docs/guide.md", "# Guide\n")
+        self.repo.write("assets/a.svg", VALID_SVG)
+        result = self.links()
+        self.assertEqual(result.findings, [])
+        self.assertIn("3 internal references", result.details)
+
+    def test_broken_link_is_reported_with_line(self) -> None:
+        self.repo.write("README.md", "# T\n\nIntro\n[Missing](docs/missing.md)\n")
+        result = self.links()
+        self.assertEqual(len(result.findings), 1)
+        self.assertEqual(result.findings[0].line, 4)
+        self.assertIn("link target not found: docs/missing.md", result.findings[0].message)
+
+    def test_missing_image_is_reported(self) -> None:
+        self.repo.write("README.md", "![Shot](assets/missing.svg)\n")
+        self.assertIn("image target not found", self.messages(self.links())[0])
+
+    def test_missing_html_image_is_reported(self) -> None:
+        self.repo.write("README.md", '<p align="center"><img src="assets/missing.png" alt="x"></p>\n')
+        self.assertIn("image target not found", self.messages(self.links())[0])
+
+    def test_untracked_file_does_not_satisfy_link(self) -> None:
+        self.repo.write("README.md", "[Local](notes.md)\n")
+        (self.repo.root / "notes.md").write_text("untracked\n", encoding="utf-8")
+        self.assertEqual(len(self.links().findings), 1)
+
+    def test_relative_links_resolve_from_source_directory(self) -> None:
+        self.repo.write("docs/incidents/case.md", "[CSV](../../assets/demo.csv) [Sibling](other.md)\n")
+        self.repo.write("docs/incidents/other.md", "# Other\n")
+        self.repo.write("assets/demo.csv", VALID_CSV)
+        self.assertEqual(self.links().findings, [])
+
+    def test_root_relative_path_from_subdirectory_is_broken(self) -> None:
+        self.repo.write("docs/case.md", "[CSV](assets/demo.csv)\n")
+        self.repo.write("assets/demo.csv", VALID_CSV)
+        self.assertEqual(len(self.links().findings), 1)
+
+    def test_leading_slash_resolves_from_repository_root(self) -> None:
+        self.repo.write("docs/case.md", "[Readme](/README.md)\n")
+        self.repo.write("README.md", "# Readme\n")
+        self.assertEqual(self.links().findings, [])
+
+    def test_paths_with_spaces_and_encoded_characters(self) -> None:
+        self.repo.write("README.md", "[A](<docs/my file.md>) [B](docs/my%20file.md) [C](docs/visi%C3%B3n.md)\n")
+        self.repo.write("docs/my file.md", "# File\n")
+        self.repo.write("docs/visión.md", "# Visión\n")
+        self.assertEqual(self.links().findings, [])
+
+    def test_local_anchor_valid_and_missing(self) -> None:
+        self.repo.write("README.md", "# Visión general\n\n## Datos\n\n[ok](#visión-general) [enc](#visi%C3%B3n-general) [bad](#nada)\n")
+        messages = self.messages(self.links())
+        self.assertEqual(len(messages), 1)
+        self.assertIn("anchor not found: #nada", messages[0])
+
+    def test_cross_document_anchor_valid_and_missing(self) -> None:
+        self.repo.write("README.md", "[ok](docs/api.md#errores) [bad](docs/api.md#missing)\n")
+        self.repo.write("docs/api.md", "# API\n\n## Errores\n")
+        messages = self.messages(self.links())
+        self.assertEqual(len(messages), 1)
+        self.assertIn("#missing in docs/api.md", messages[0])
+
+    def test_repeated_headings_get_numbered_anchors(self) -> None:
+        self.repo.write("README.md", "# Notas\n\n# Notas\n\n[1](#notas) [2](#notas-1) [3](#notas-2)\n")
+        messages = self.messages(self.links())
+        self.assertEqual(len(messages), 1)
+        self.assertIn("#notas-2", messages[0])
+
+    def test_heading_with_inline_code_and_link(self) -> None:
+        self.repo.write("README.md", "## Uso de `npm ci` y [Git](https://git-scm.com)\n\n[x](#uso-de-npm-ci-y-git)\n")
+        self.assertEqual(self.links().findings, [])
+
+    def test_html_anchor_is_a_valid_target(self) -> None:
+        self.repo.write("README.md", '<a id="custom-anchor"></a>\n\n[x](#custom-anchor)\n')
+        self.assertEqual(self.links().findings, [])
+
+    def test_links_inside_code_are_ignored(self) -> None:
+        self.repo.write("README.md", "```md\n[broken](missing.md)\n```\n\nInline `[x](missing.md)` text.\n\n    [indented](missing.md)\n")
+        self.assertEqual(self.links().findings, [])
+
+    def test_reference_style_link_is_checked(self) -> None:
+        self.repo.write("README.md", "See [guide][g].\n\n[g]: docs/missing.md\n")
+        self.assertEqual(len(self.links().findings), 1)
+
+    def test_link_escaping_repository_is_reported(self) -> None:
+        self.repo.write("docs/a.md", "[out](../../outside.md)\n")
+        self.assertIn("outside the repository", self.messages(self.links())[0])
+
+    def test_external_links_are_not_fetched(self) -> None:
+        self.repo.write("README.md", "[ext](https://invalid.example/x) <https://invalid.example> [mail](mailto:a@example.com)\n")
+        result = self.links()
+        self.assertEqual(result.findings, [])
+        self.assertIn("3 external references not fetched", result.details)
+
+    def test_empty_link_target_is_reported(self) -> None:
+        self.repo.write("README.md", "[empty]()\n")
+        self.assertIn("empty link target", self.messages(self.links())[0])
+
+    def test_unclosed_fence_is_reported(self) -> None:
+        self.repo.write("README.md", "# T\n\n```sql\nSELECT 1;\n")
+        result = self.links()
+        self.assertEqual(len(result.findings), 1)
+        self.assertEqual(result.findings[0].line, 3)
+        self.assertIn("not closed", result.findings[0].message)
+
+    def test_closed_fences_pass(self) -> None:
+        self.repo.write("README.md", "```sql\nSELECT 1;\n```\n\n~~~~text\n```\n~~~~\n\n> ```\n> quoted\n> ```\n")
+        self.assertEqual(self.links().findings, [])
+
+
+class SvgTests(FixtureTestCase):
+    def svg_findings(self, content: str) -> list[str]:
+        self.repo.write("a.svg", content)
+        return self.messages(vd.check_svgs(self.repo.root, self.repo.files))
+
+    def test_valid_svg_passes_and_namespace_is_not_external(self) -> None:
+        self.assertEqual(self.svg_findings(VALID_SVG), [])
+
+    def test_malformed_svg(self) -> None:
+        self.assertIn("not well-formed XML", self.svg_findings('<svg xmlns="http://www.w3.org/2000/svg"><rect></svg>')[0])
+
+    def test_non_svg_root(self) -> None:
+        self.assertIn("root element", self.svg_findings("<html><body/></html>")[0])
+
+    def test_script_element(self) -> None:
+        content = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+        self.assertIn("<script>", self.svg_findings(content)[0])
+
+    def test_event_handler(self) -> None:
+        content = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect/></svg>'
+        self.assertIn("event handler", self.svg_findings(content)[0])
+
+    def test_foreign_object(self) -> None:
+        content = '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div/></foreignObject></svg>'
+        self.assertIn("foreignObject", self.svg_findings(content)[0])
+
+    def test_external_and_javascript_references(self) -> None:
+        content = (
+            '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+            '<image href="https://invalid.example/x.png"/><a xlink:href="javascript:alert(1)"><rect/></a></svg>'
+        )
+        findings = self.svg_findings(content)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("external or active reference" in item for item in findings))
+
+    def test_external_css_url(self) -> None:
+        content = '<svg xmlns="http://www.w3.org/2000/svg"><style>rect { fill: url(https://invalid.example/a) }</style></svg>'
+        self.assertIn("url()", self.svg_findings(content)[0])
+
+    def test_doctype_and_entities_are_rejected(self) -> None:
+        content = '<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>'
+        self.assertIn("DOCTYPE or ENTITY", self.svg_findings(content)[0])
+
+
+class CsvTests(FixtureTestCase):
+    CONTRACT = vd.CsvContract("data.csv", ";", ("fecha", "operacion", "importe", "notas"))
+
+    def csv_findings(self, content: str | bytes) -> list[str]:
+        self.repo.write("data.csv", content)
+        return self.messages(vd.check_csv(self.repo.root, self.repo.files, (self.CONTRACT,)))
+
+    def test_valid_csv(self) -> None:
+        self.assertEqual(self.csv_findings(VALID_CSV), [])
+
+    def test_more_records_are_allowed(self) -> None:
+        rows = "".join(f"2026-01-{day:02d};Compra;-1,00;demo\n" for day in range(1, 12))
+        self.assertEqual(self.csv_findings("fecha;operacion;importe;notas\n" + rows), [])
+
+    def test_wrong_delimiter(self) -> None:
+        findings = self.csv_findings("fecha,operacion,importe,notas\n2026-01-02,Compra,-12.50,demo\n")
+        self.assertIn("delimiter other than ';'", findings[0])
+
+    def test_inconsistent_columns(self) -> None:
+        findings = self.csv_findings("fecha;operacion;importe;notas\n2026-01-02;Compra;-12,50\n")
+        self.assertEqual(len(findings), 2)
+        self.assertIn("data.csv:2: [csv] expected 4 fields, found 3", findings[0])
+
+    def test_empty_file(self) -> None:
+        self.assertIn("file is empty", self.csv_findings("")[0])
+
+    def test_header_only(self) -> None:
+        self.assertIn("at least 1 data record", self.csv_findings("fecha;operacion;importe;notas\n")[0])
+
+    def test_wrong_header(self) -> None:
+        self.assertIn("header must be exactly", self.csv_findings("date;op;amount;notes\na;b;c;d\n")[0])
+
+    def test_invalid_utf8_and_bom(self) -> None:
+        self.assertIn("not valid UTF-8", self.csv_findings(b"fecha;operacion;importe;notas\n\xff;b;c;d\n")[0])
+        self.assertIn("without BOM", self.csv_findings(b"\xef\xbb\xbf" + VALID_CSV.encode())[0])
+
+    def test_missing_contract_file(self) -> None:
+        result = vd.check_csv(self.repo.root, [], (self.CONTRACT,))
+        self.assertIn("not tracked", result.findings[0].message)
+
+
+class PrivacyTests(FixtureTestCase):
+    def privacy(self) -> vd.CheckResult:
+        return vd.check_privacy(self.repo.root, self.repo.files)
+
+    def assert_detects(self, path: str, content: str | bytes, kind: str) -> vd.CheckResult:
+        self.repo.write(path, content)
+        result = self.privacy()
+        self.assertTrue(any(kind in item.message for item in result.findings), self.messages(result))
+        return result
+
+    def test_detects_private_key(self) -> None:
+        result = self.assert_detects("docs/key.md", "Text\n" + fake_private_key(), "PEM private key")
+        self.assertEqual(result.findings[0].line, 2)
+
+    def test_detects_tokens(self) -> None:
+        self.assert_detects("notes.txt", f"token: {fake_github_token()}\n", "GitHub token")
+        self.assert_detects("cfg.yml", f"key: {fake_aws_key()}\n", "AWS access key id")
+
+    def test_detects_url_credentials(self) -> None:
+        url = "postgres://app:" + fake_secret_value() + "@db.invalid/app"
+        self.assert_detects("docs/db.md", f"`{url}`\n", "credentials embedded in URL")
+
+    def test_detects_env_file(self) -> None:
+        self.assert_detects(".env", "DEBUG=1\n", "environment file")
+        self.assert_detects("config/.env.production", "DEBUG=1\n", "environment file")
+
+    def test_env_example_with_real_value_is_detected(self) -> None:
+        self.assert_detects(".env.example", f"API_TOKEN={fake_secret_value()}\n", "secret value in environment file")
+
+    def test_env_example_with_placeholders_passes(self) -> None:
+        self.repo.write(".env.example", "DB_PASSWORD=\nAPI_TOKEN=<token>\nJWT_SECRET=changeme\nSESSION_SECRET=${SESSION_SECRET}\nPORT=3000\n")
+        self.assertEqual(self.privacy().findings, [])
+
+    def test_detects_database_and_backup_files(self) -> None:
+        self.assert_detects("data/app.sqlite", b"irrelevant", "database file")
+        self.assert_detects("blob.bin", b"SQLite format 3\x00" + b"\x00" * 32, "SQLite database content")
+        self.assert_detects("backups/2026.bak", "x", "backup or data dump")
+        self.assert_detects("export.sql", "-- PostgreSQL database dump\nCREATE TABLE t();\n", "database dump header")
+
+    def test_narrative_documentation_has_no_false_positives(self) -> None:
+        self.repo.write(
+            "README.md",
+            "# Seguridad\n\n"
+            "La tabla `usuarios` guarda `password_hash`, nunca la password en claro.\n"
+            "El token de sesión y el secret JWT se leen de `JWT_SECRET` y `DB_PASSWORD`.\n"
+            "Ejemplo: `postgres://user:password@localhost/db` o `https://<user>:<token>@host`.\n\n"
+            "```sql\nCREATE TABLE usuarios (id INTEGER, password_hash TEXT NOT NULL);\n```\n",
+        )
+        self.repo.write("assets/demo.csv", VALID_CSV)
+        self.assertEqual(self.privacy().findings, [])
+
+    def test_findings_redact_sensitive_values(self) -> None:
+        token = fake_github_token()
+        secret = fake_secret_value()
+        self.repo.write("leak.md", f"{token}\n")
+        self.repo.write(".env.example", f"DB_PASSWORD={secret}\n")
+        result = self.privacy()
+        self.assertEqual(len(result.findings), 2)
+        rendered = "\n".join(self.messages(result))
+        self.assertNotIn(token, rendered)
+        self.assertNotIn(secret, rendered)
+        self.assertIn("content redacted", rendered)
+
+    def test_validator_sources_have_no_privacy_findings(self) -> None:
+        own_files = ["scripts/validate_docs.py", "tests/test_validate_docs.py"]
+        result = vd.check_privacy(REPO_ROOT, own_files)
+        self.assertEqual(result.findings, [], [item.format() for item in result.findings])
+
+
+@unittest.skipUnless(subprocess.run(["git", "--version"], capture_output=True).returncode == 0, "git required")
+class CliTests(FixtureTestCase):
+    def git_repo(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.repo.root)], check=True)
+        self.repo.write("README.md", "# Demo\n\n[CSV](assets/examples/card-import-demo.csv)\n")
+        self.repo.write("assets/examples/card-import-demo.csv", VALID_CSV)
+        self.repo.write("assets/shot.svg", VALID_SVG)
+
+    def run_main(self, *args: str) -> tuple[int, str]:
+        subprocess.run(["git", "-C", str(self.repo.root), "add", "-A"], check=True)
+        out, err = io.StringIO(), io.StringIO()
+        env = {key: value for key, value in os.environ.items() if key != "GITHUB_ACTIONS"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = vd.main(["--root", str(self.repo.root), *args])
+        return code, out.getvalue() + err.getvalue()
+
+    def test_valid_repository_exits_zero(self) -> None:
+        self.git_repo()
+        code, output = self.run_main()
+        self.assertEqual(code, vd.EXIT_OK, output)
+        self.assertIn("Result: PASS", output)
+
+    def test_broken_link_exits_one(self) -> None:
+        self.git_repo()
+        self.repo.write("docs/a.md", "[x](missing.md)\n")
+        code, output = self.run_main()
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assertIn("docs/a.md:1: [links]", output)
+
+    def test_secret_exits_one_without_leaking(self) -> None:
+        self.git_repo()
+        token = fake_github_token()
+        self.repo.write("docs/leak.md", f"value {token}\n")
+        code, output = self.run_main("--check", "privacy")
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assertNotIn(token, output)
+        self.assertIn("docs/leak.md:1: [privacy] GitHub token detected", output)
+
+    def test_check_selection_runs_only_requested_checks(self) -> None:
+        self.git_repo()
+        self.repo.write("docs/a.md", "[x](missing.md)\n")
+        code, output = self.run_main("--check", "svg", "--check", "csv")
+        self.assertEqual(code, vd.EXIT_OK, output)
+        self.assertNotIn("links", output)
+
+    def test_not_a_git_repository_exits_two(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = vd.main(["--root", str(self.repo.root)])
+        self.assertEqual(code, vd.EXIT_SETUP_ERROR)
+        self.assertIn("cannot list tracked files", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
