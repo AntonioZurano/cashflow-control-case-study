@@ -138,4 +138,4 @@ Efectos secundarios tipicos: creacion de movimientos, posible alta automatica de
 * Filtros y paginacion coherentes entre listado y `COUNT`.
 * Importacion CSV con importes y fechas limite (Vitest).
 * Exportacion sin `LIMIT`/`OFFSET`.
-* Backup y restore en entorno controlado (comprobacion manual de despliegue; no afirma el estado del servidor de produccion).
+* Backup y restore: contemplados en la estrategia de pruebas y en comprobaciones manuales en entorno controlado. No se afirma aqui que se ejercitaran durante el despliegue documentado de v3.2.0 en Ubuntu ni el estado actual del servidor.

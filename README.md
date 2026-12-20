@@ -2,7 +2,7 @@
 
 Cashflow Control es una aplicación interna de gestión de caja y tesorería que permite registrar, clasificar, importar y analizar movimientos financieros en un entorno controlado.
 
-Este caso de estudio documenta la **versión publicada v3.2.0** (release de noviembre de 2026). Describe el código etiquetado de esa versión; no afirma una comprobación en vivo del servidor de despliegue.
+Este caso de estudio describe Cashflow Control **v3.2.0**, publicado y desplegado en un entorno Ubuntu en noviembre de 2026. La documentación se refiere a esa versión y no constituye una comprobación en tiempo real del servidor.
 
 ![Dashboard de demostración](assets/screenshots/dashboard-demo.svg)
 
@@ -26,7 +26,7 @@ La aplicación está en uso en un entorno real controlado. El código permanece 
 | Seguridad | Sesión, RBAC en backend y validación de parámetros |
 | Calidad | Vitest, Playwright (e2e), scripts de comprobación y GitHub Actions en el repositorio privado |
 | Git | Ramas `feature` / `fix` / `docs`, integración en `development` y promoción a `main` |
-| Despliegue | Entorno documentado con Ubuntu y systemd; procedimiento de actualización controlado |
+| Despliegue | Ubuntu + systemd: **v3.2.0** desplegada (documentado, nov 2026); Windows/NSSM con validación Astro diferida |
 | Diagnóstico | Reproducción con fixtures, causa raíz confirmada en importación CSV y regresión automatizada |
 | IA | Apoyo para análisis y pruebas; revisión humana del diff y de las pruebas |
 
@@ -107,7 +107,7 @@ En el código de la versión documentada (**v3.2.0**) no se utilizan React, Next
 
 * Git / GitHub
 * Despliegue documentado: **Ubuntu** con **systemd**
-* Opción documentada: Windows 11, PowerShell y NSSM (runbook disponible; validación de Astro en Windows **pendiente**)
+* Opción documentada: Windows 11, PowerShell y NSSM (runbook disponible; validación de Astro en Windows **diferida**)
 * GitHub Actions en el repositorio privado (pruebas unitarias, comprobaciones, build del frontend y e2e)
 * Cursor y ChatGPT como apoyo (con control humano)
 
@@ -311,7 +311,7 @@ FROM movements AS m
 WHERE m.movement_date BETWEEN ? AND ?;
 ```
 
-En producción, el `WHERE` se reutiliza desde el mismo constructor de condiciones que el `SELECT` de datos, **sin** `LIMIT` ni `OFFSET`.
+En la versión documentada, el `WHERE` se reutiliza desde el mismo constructor de condiciones que el `SELECT` de datos, **sin** `LIMIT` ni `OFFSET`.
 
 Si listado y recuento divergieran, la UI mostraría páginas vacías, totales incorrectos o botones de paginación incoherentes.
 
@@ -536,8 +536,9 @@ En el repositorio privado, la integración continua ejecuta, entre otras tareas:
 
 ## Despliegue
 
-* **Entorno documentado principal:** Ubuntu con la aplicación gestionada mediante **systemd**, acceso restringido a la red local y procedimiento controlado de actualización.
-* **Opción documentada adicional:** Windows 11 con PowerShell y NSSM. Existe runbook; la validación de Astro en ese entorno está **pendiente**.
+* **Ubuntu (despliegue documentado):** en noviembre de 2026 se documentó el despliegue de **v3.2.0** en un entorno Ubuntu con la aplicación gestionada mediante **systemd**, acceso restringido a la red local y procedimiento controlado de actualización. La documentación privada registra validación técnica posterior al despliegue y confirmación funcional del operador. Este caso de estudio **no** publica identificadores de infraestructura ni afirma una inspección directa del host.
+* **Alcance de las pruebas en ese entorno:** no se afirma aquí que se haya ejecutado una batería completa de pruebas humanas sobre el entorno de producción.
+* **Windows:** opción documentada con PowerShell y NSSM; la validación de Astro en ese entorno permanece **diferida**.
 
 ---
 
@@ -632,7 +633,7 @@ En el código de la versión documentada (**v3.2.0**), CashFlow Control **no** u
 * Endurecimiento de la información incluida en respuestas de error (`500`) hacia el cliente.
 * TypeScript: evaluación futura / decisión diferida (no hay compromiso de migración en la versión documentada).
 * Trazabilidad administrativa aún mejorable.
-* Validación de Astro en Windows pendiente.
+* Validación de Astro en Windows diferida.
 
 ---
 
@@ -647,6 +648,7 @@ En el código de la versión documentada (**v3.2.0**), CashFlow Control **no** u
 * Evaluación futura de TypeScript (decisión diferida).
 * Mejora del proceso de despliegue y actualización.
 * Evaluación futura de PostgreSQL si cambian concurrencia o multiempresa.
+* Exploración de funciones de inteligencia artificial en una futura versión **4.0** (intención de evolución; **no implementada** en v3.2.0).
 
 El shell con **Astro estático** y la **edición secuencial de movimientos** ya forman parte de la versión publicada documentada aquí. Norma 43 (importación y exportación) **ya está implementada**.
 
