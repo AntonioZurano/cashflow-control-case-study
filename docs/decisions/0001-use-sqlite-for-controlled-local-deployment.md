@@ -9,7 +9,7 @@ CashFlow Control es una herramienta interna de tesoreria que se ejecuta en una r
 
 ## Decision
 
-Utilizar SQLite como motor de persistencia principal, con el archivo de datos fuera del repositorio y copias de seguridad basadas en el propio fichero. En la version documentada **v3.3.0**, esas copias se someten a una validacion previa antes de tratarlas como restore utilizable.
+Utilizar SQLite como motor de persistencia principal, con el archivo de datos fuera del repositorio y copias de seguridad basadas en el propio fichero. En la version documentada **v3.3.0**, esas copias se someten a una validacion previa antes de tratarlas como restore utilizable. La restauracion de datos es un procedimiento separado del rollback de codigo y requiere autorizacion explicita; no se ejecuta de forma automatica ante un fallo de instalacion o de codigo.
 
 ## Consecuencias positivas
 

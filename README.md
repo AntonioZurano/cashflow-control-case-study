@@ -556,7 +556,7 @@ En el repositorio privado, la integración continua ejecuta, entre otras tareas:
 ## Despliegue
 
 * **Ubuntu (despliegue documentado):** **v3.3.0** se publicó el **19/12/2026** y se documentó su despliegue el **20/12/2026** en un entorno Ubuntu con la aplicación gestionada mediante **systemd**, acceso restringido a la red local y procedimiento controlado de actualización. El despliegue previo de **v3.2.0** (noviembre de 2026) permanece como antecedente. La documentación privada registra validación técnica posterior al despliegue y confirmación funcional del operador. Este caso de estudio **no** publica identificadores de infraestructura ni afirma una inspección directa del host.
-* **Incidencia de actualización:** durante una actualización documentada se produjo un timeout de red en `npm ci`, una instalación incompleta de dependencias y un bucle de reinicios. La recuperación no requirió rollback ni restauración de la base. Detalle anonimizado: [docs/incidents/deployment-dependency-recovery.md](docs/incidents/deployment-dependency-recovery.md). La corrección del script de despliegue asociada a un falso positivo está **en desarrollo** y no se presenta aquí como implementada ni publicada.
+* **Incidencia de actualización:** durante una actualización documentada se observó un timeout de red en `npm ci`, una instalación incompleta de dependencias y un bucle de reinicios. La causa concreta del timeout sigue sin demostrarse. La recuperación manual se completó sin rollback ni restauración de la base, y no se afirma una comparación exhaustiva de registros. Detalle anonimizado: [docs/incidents/deployment-dependency-recovery.md](docs/incidents/deployment-dependency-recovery.md). El defecto de falso PASS del helper de despliegue quedó identificado; su corrección está **en desarrollo** y no se presenta aquí como implementada ni publicada.
 * **Alcance de las pruebas en ese entorno:** no se afirma aquí que se haya ejecutado una batería completa de pruebas humanas sobre el entorno de producción.
 * **Windows:** opción documentada con PowerShell y NSSM; la validación en ese entorno permanece **pendiente**.
 
@@ -655,7 +655,7 @@ En el código de la versión documentada (**v3.3.0**), CashFlow Control **no** u
 * TypeScript: evaluación futura / decisión diferida (no hay compromiso de migración en la versión documentada).
 * Trazabilidad administrativa aún mejorable.
 * Validación en Windows pendiente.
-* Corrección del falso positivo del script de despliegue ante una instalación incompleta de dependencias: **en desarrollo**, no presentada como publicada.
+* Corrección del falso PASS del helper de despliegue ante una instalación incompleta de dependencias: **en desarrollo**, no presentada como publicada.
 
 ---
 
@@ -668,7 +668,7 @@ En el código de la versión documentada (**v3.3.0**), CashFlow Control **no** u
 * Evaluación de transacción por lote de importación.
 * Índices adicionales por fecha/canal tras medir el plan de consultas.
 * Evaluación futura de TypeScript (decisión diferida).
-* Mejora del proceso de despliegue y actualización, incluida la corrección **en desarrollo** del falso positivo detectado cuando `npm ci` no completa la instalación.
+* Mejora del proceso de despliegue y actualización, incluida la corrección **en desarrollo** del falso PASS detectado cuando `npm ci` no completa la instalación.
 * Validación pendiente del despliegue en Windows.
 * Evaluación futura de PostgreSQL si cambian concurrencia o multiempresa.
 * Exploración de funciones de inteligencia artificial en una futura versión **4.0** (intención de evolución; **no implementada** en v3.3.0).

@@ -141,4 +141,4 @@ Efectos secundarios tipicos: creacion de movimientos, posible alta automatica de
 * Filtros y paginacion coherentes entre listado y `COUNT`.
 * Importacion CSV con importes y fechas limite (Vitest 4).
 * Exportacion sin `LIMIT`/`OFFSET`.
-* Backup y restore, incluida la validacion previa de copias SQLite: contemplados en la estrategia de pruebas y en comprobaciones manuales en entorno controlado. No se afirma aqui el estado actual del servidor ni se publican resultados de una ejecucion concreta del despliegue documentado de v3.3.0 en Ubuntu (20/12/2026).
+* Backup y restore, incluida la validacion previa de copias SQLite: contemplados en la estrategia de pruebas y en comprobaciones manuales en entorno controlado. El restore es un procedimiento separado del rollback de codigo y requiere autorizacion explicita. No se afirma aqui el estado actual del servidor ni se publican resultados de una ejecucion concreta del despliegue documentado de v3.3.0 en Ubuntu (20/12/2026).

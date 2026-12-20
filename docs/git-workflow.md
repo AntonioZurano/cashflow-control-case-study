@@ -36,8 +36,9 @@ promocion controlada a main
 2. Revisar el diff completo antes de abrir la PR.
 3. Ejecutar pruebas relevantes (Vitest / scripts / checklist manual) antes del merge.
 4. En el privado: versionado SemVer y despliegue solo desde un tag publicado a partir de `main`.
-5. Rollback: restaurar backup SQLite previo al despliegue y revertir el servicio si hace falta. En v3.3.0 las copias pasan una validacion previa antes de considerarse utilizables. Un incidente de dependencias incompletas puede resolverse sin rollback si la base permanece integra; ver [docs/incidents/deployment-dependency-recovery.md](incidents/deployment-dependency-recovery.md).
-6. Proteger produccion: sin cambios de version, tags o restore sin decision humana explicita.
+5. Rollback de codigo: revertir la version o el servicio de forma independiente de la base de datos. Un fallo de instalacion o de codigo no dispara una restauracion automatica de datos.
+6. Restauracion de SQLite: procedimiento separado, solo con autorizacion humana explicita. En v3.3.0 las copias pasan una validacion previa antes de considerarse utilizables. Un incidente de dependencias incompletas puede resolverse sin rollback ni restore si la base permanece integra; ver [docs/incidents/deployment-dependency-recovery.md](incidents/deployment-dependency-recovery.md).
+7. Proteger produccion: sin cambios de version, tags, rollback o restore sin decision humana explicita.
 
 ## Evidencia historica (ejemplo)
 
