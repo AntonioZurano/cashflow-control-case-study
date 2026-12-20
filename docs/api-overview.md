@@ -1,6 +1,6 @@
 # Vision general de la API (anonimizada)
 
-Descripcion **conceptual** de capacidades, metodos HTTP y permisos de CashFlow Control, contrastada con la version publicada de referencia (**v3.2.0**). **No** es un contrato de API ni un mapa de rutas ejecutables: el codigo de produccion permanece privado y las rutas reales no se publican aqui.
+Descripcion **conceptual** de capacidades, metodos HTTP y permisos de CashFlow Control, contrastada con la version publicada de referencia (**v3.3.0**, publicada el 19/12/2026). **No** es un contrato de API ni un mapa de rutas ejecutables: el codigo de produccion permanece privado y las rutas reales no se publican aqui. Las capacidades de **v3.2.0** se conservan.
 
 Autenticacion: sesion por cookie tras un `POST` de inicio de sesion bajo el grupo de autenticacion. Roles verificados en backend: `user` y `admin`.
 
@@ -24,6 +24,8 @@ Autenticacion: sesion por cookie tras un `POST` de inicio de sesion bajo el grup
 | Descargar copia de seguridad o restaurar una copia | No | Si |
 
 La proteccion no depende de ocultar botones en el frontend: el middleware comprueba sesion y rol antes de ejecutar la operacion.
+
+En **v3.3.0**, la gestion de usuarios incluye una **proteccion concurrente del ultimo administrador activo**: el backend rechaza operaciones que, de forma aislada o simultanea, dejarian el sistema sin ningun administrador activo. La descarga o restauracion de una copia SQLite permanece restringida a administradores; antes de tratar un fichero como copia utilizable se aplica una **validacion previa** del backup.
 
 ## Flujo de una peticion protegida
 
@@ -114,9 +116,9 @@ Efectos secundarios tipicos: creacion de movimientos, posible alta automatica de
 
 | Operacion | Metodo | Auth | Notas |
 | --------- | ------ | ---- | ----- |
-| Gestionar usuarios | GET / POST / PUT / DELETE | Admin | |
+| Gestionar usuarios | GET / POST / PUT / DELETE | Admin | Incluye la proteccion concurrente del ultimo administrador activo |
 | Descargar copia de la base SQLite | GET | Admin | Genera/sirve la descarga; no implica un endpoint generico de «crear backup» separado |
-| Subir una copia para restaurar | POST | Admin + rate limit en subida | Confirmacion en interfaz; limite de tamano de fichero |
+| Subir una copia para restaurar | POST | Admin + rate limit en subida | Confirmacion en interfaz; limite de tamano de fichero; validacion previa del backup SQLite |
 | Ejecutar la restauracion | GET | Admin | Progreso comunicado por SSE |
 
 ## Codigos de respuesta habituales
@@ -135,7 +137,8 @@ Efectos secundarios tipicos: creacion de movimientos, posible alta automatica de
 ## Pruebas relevantes
 
 * Login / logout y restriccion por rol (`403` sin permiso).
+* Proteccion del ultimo administrador activo, incluida la concurrencia (Vitest 4).
 * Filtros y paginacion coherentes entre listado y `COUNT`.
-* Importacion CSV con importes y fechas limite (Vitest).
+* Importacion CSV con importes y fechas limite (Vitest 4).
 * Exportacion sin `LIMIT`/`OFFSET`.
-* Backup y restore: contemplados en la estrategia de pruebas y en comprobaciones manuales en entorno controlado. No se afirma aqui que se ejercitaran durante el despliegue documentado de v3.2.0 en Ubuntu ni el estado actual del servidor.
+* Backup y restore, incluida la validacion previa de copias SQLite: contemplados en la estrategia de pruebas y en comprobaciones manuales en entorno controlado. No se afirma aqui el estado actual del servidor ni se publican resultados de una ejecucion concreta del despliegue documentado de v3.3.0 en Ubuntu (20/12/2026).

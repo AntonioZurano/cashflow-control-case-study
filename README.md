@@ -2,7 +2,7 @@
 
 Cashflow Control es una aplicación interna de gestión de caja y tesorería que permite registrar, clasificar, importar y analizar movimientos financieros en un entorno controlado.
 
-Este caso de estudio describe Cashflow Control **v3.2.0**, publicado y desplegado en un entorno Ubuntu en noviembre de 2026. La documentación se refiere a esa versión y no constituye una comprobación en tiempo real del servidor.
+Este caso de estudio describe Cashflow Control **v3.3.0**, publicado el **19/12/2026** y desplegado en un entorno Ubuntu el **20/12/2026**. La documentación se refiere a esa versión y no constituye una comprobación en tiempo real del servidor. Las capacidades de **v3.2.0** (entre ellas la edición secuencial de movimientos) se conservan.
 
 ![Dashboard de demostración](assets/screenshots/dashboard-demo.svg)
 
@@ -24,10 +24,10 @@ La aplicación está en uso en un entorno real controlado. El código permanece 
 | Node.js | API REST, servicios, importaciones, administración y backup |
 | SQL | CRUD, joins lógicos, filtros dinámicos, agregaciones, paginación e índices de deduplicación |
 | Seguridad | Sesión, RBAC en backend y validación de parámetros |
-| Calidad | Vitest, Playwright (e2e), scripts de comprobación y GitHub Actions en el repositorio privado |
+| Calidad | Vitest 4, Playwright (e2e), scripts de comprobación y GitHub Actions en el repositorio privado |
 | Git | Ramas `feature` / `fix` / `docs`, integración en `development` y promoción a `main` |
-| Despliegue | Ubuntu + systemd: **v3.2.0** desplegada (documentado, nov 2026); Windows/NSSM con validación Astro diferida |
-| Diagnóstico | Reproducción con fixtures, causa raíz confirmada en importación CSV y regresión automatizada |
+| Despliegue | Ubuntu + systemd: **v3.3.0** publicada el 19/12/2026 y desplegada el 20/12/2026 (documentado); Windows pendiente de validación |
+| Diagnóstico | Reproducción con fixtures, causa raíz confirmada en importación CSV, regresión automatizada y recuperación de un despliegue con dependencias incompletas |
 | IA | Apoyo para análisis y pruebas; revisión humana del diff y de las pruebas |
 
 ---
@@ -49,8 +49,8 @@ CashFlow Control permite:
 * Importar extractos de tarjeta y banco (CSV, XLS/XLSX, Norma 43).
 * Exportar CSV y Norma 43 respetando filtros (sin limitarse a la página visible).
 * Visualizar dashboards y tendencias.
-* Administrar usuarios, reglas de clasificación y cuentas bancarias.
-* Crear y restaurar copias de seguridad de la base SQLite.
+* Administrar usuarios, reglas de clasificación y cuentas bancarias, sin poder dejar el sistema sin un administrador activo.
+* Crear y restaurar copias de seguridad de la base SQLite, con validación previa de la copia.
 
 Diseñada para ejecutarse dentro de una red local, con los datos en infraestructura controlada por la organización.
 
@@ -60,7 +60,19 @@ Al clasificar o revisar muchos apuntes, volver constantemente a la lista interru
 
 Si el formulario tiene cambios sin guardar, la aplicación pide confirmación antes de navegar o cancelar. Tras un guardado correcto se permanece en modo edición, listo para el siguiente elemento. Los controles son botones reales, con estado deshabilitado en los extremos de la lista y una región en vivo que comunica la posición en el contexto.
 
-Esta capacidad forma parte del **código publicado en v3.2.0**. Existen pruebas e2e orientadas a esta navegación y a la protección de cambios sin guardar; no se publican aquí resultados numéricos de ejecuciones concretas.
+Esta capacidad forma parte del **código publicado en v3.2.0** y se conserva en **v3.3.0**. Existen pruebas e2e orientadas a esta navegación y a la protección de cambios sin guardar; no se publican aquí resultados numéricos de ejecuciones concretas.
+
+### Mantenimiento y endurecimiento (v3.3.0)
+
+La versión **v3.3.0** es una release de mantenimiento sobre la base funcional de v3.2.0. Según la documentación de publicación y despliegue:
+
+* Actualización de dependencias y trabajo de mantenimiento, con **Astro 7.4.13**, **Vitest 4** y motor **Node.js ≥ 22.23.4**.
+* **Validación previa** de copias de seguridad SQLite antes de darlas por utilizables en el flujo de restore.
+* **Protección concurrente** del último administrador activo: el backend impide que operaciones simultáneas dejen el sistema sin ningún administrador activo.
+* Continuidad de **CI y pruebas automatizadas** (Vitest, scripts de comprobación, build del frontend y e2e) en el repositorio privado.
+* Despliegue documentado en **Ubuntu** el 20/12/2026. **Windows** permanece **pendiente de validación**.
+
+La exploración de funciones de inteligencia artificial sigue reservada a una futura **v4.0** y **no** está implementada en v3.3.0.
 
 ---
 
@@ -73,9 +85,9 @@ He diseñado y desarrollado el proyecto completo (frontend y backend):
 * Shell frontend con Astro estático y lógica de cliente en JavaScript.
 * CRUD, filtros, ordenación, paginación, edición secuencial y exportación coherente.
 * Dashboards y gráficos (Chart.js servido en local).
-* Autenticación, RBAC y operaciones administrativas.
-* Importaciones multi-formato, deduplicación bancaria y backup/restore.
-* Despliegue documentado, flujo Git y pruebas automatizadas (Vitest, Playwright) más checklist manual.
+* Autenticación, RBAC y operaciones administrativas, incluida la protección del último administrador activo.
+* Importaciones multi-formato, deduplicación bancaria y backup/restore con validación previa de la copia SQLite.
+* Despliegue documentado, flujo Git y pruebas automatizadas (Vitest 4, Playwright) más checklist manual.
 
 ---
 
@@ -83,7 +95,7 @@ He diseñado y desarrollado el proyecto completo (frontend y backend):
 
 ### Backend
 
-* Node.js (motor ≥ 22 en el proyecto actual)
+* Node.js (motor ≥ 22.23.4 en la versión documentada)
 * Express
 * SQLite (`sqlite3`)
 * API REST
@@ -96,19 +108,19 @@ He diseñado y desarrollado el proyecto completo (frontend y backend):
 
 ### Frontend
 
-* **Astro** en modo estático (markup y CSS del shell)
+* **Astro 7.4.13** en modo estático (markup y CSS del shell)
 * **JavaScript** en el cliente (comportamiento, estado y llamadas a la API)
 * Fetch API
 * Chart.js (vendored en el proyecto, sin CDN)
 
-En el código de la versión documentada (**v3.2.0**) no se utilizan React, Next.js, Vue ni frameworks SPA equivalentes.
+En el código de la versión documentada (**v3.3.0**) no se utilizan React, Next.js, Vue ni frameworks SPA equivalentes.
 
 ### Infraestructura y calidad
 
 * Git / GitHub
-* Despliegue documentado: **Ubuntu** con **systemd**
-* Opción documentada: Windows 11, PowerShell y NSSM (runbook disponible; validación de Astro en Windows **diferida**)
-* GitHub Actions en el repositorio privado (pruebas unitarias, comprobaciones, build del frontend y e2e)
+* Despliegue documentado: **Ubuntu** con **systemd** (**v3.3.0**, 20/12/2026)
+* Opción documentada: Windows 11, PowerShell y NSSM (runbook disponible; validación en Windows **pendiente**)
+* GitHub Actions en el repositorio privado (pruebas unitarias con Vitest 4, comprobaciones, build del frontend y e2e)
 * Cursor y ChatGPT como apoyo (con control humano)
 
 ---
@@ -499,6 +511,10 @@ Caso documentado de rechazo total por parseo de importe:
 * Informe: [docs/incidents/csv-import-validation.md](docs/incidents/csv-import-validation.md)
 * Fixture ficticio: [assets/examples/card-import-demo.csv](assets/examples/card-import-demo.csv)
 
+Caso documentado de recuperación de un despliegue Ubuntu tras una instalación incompleta de dependencias:
+
+* Informe: [docs/incidents/deployment-dependency-recovery.md](docs/incidents/deployment-dependency-recovery.md)
+
 ![Movimientos demo](assets/screenshots/movimientos-demo.svg)
 
 ---
@@ -507,18 +523,18 @@ Caso documentado de rechazo total por parseo de importe:
 
 ### Automatizadas
 
-* **Vitest:** parseo de importes y fechas (incluido sufijo textual de moneda), regresión de importación CSV de tarjeta, agregaciones de balance / dashboard, validación de payload de movimientos, formateadores y agregados de gráficos, entre otras pruebas unitarias del backend y utilidades.
+* **Vitest 4:** parseo de importes y fechas (incluido sufijo textual de moneda), regresión de importación CSV de tarjeta, agregaciones de balance / dashboard, validación de payload de movimientos, formateadores y agregados de gráficos, entre otras pruebas unitarias del backend y utilidades. En v3.3.0 la suite cubre también la validación previa de backups SQLite y la protección concurrente del último administrador activo.
 * **Playwright:** recorridos e2e del shell autenticado (acceso, movimientos —incluida la edición secuencial—, dashboard, importación/exportación, administración y comprobaciones de accesibilidad básicas según la suite configurada).
 * **Scripts de comprobación:** flujos de importación, reglas de clasificación, subcategorías y arranque administrativo, ejecutables de forma aislada.
 
 ### GitHub Actions
 
-En el repositorio privado, la integración continua ejecuta, entre otras tareas: análisis sintáctico de scripts de despliegue, `npm test` (Vitest), scripts de comprobación, build del frontend Astro y la suite Playwright sobre Chromium. Este caso de estudio **no enlaza** ese workflow ni afirma el resultado de una ejecución concreta en el momento de la lectura.
+En el repositorio privado, la integración continua ejecuta, entre otras tareas: análisis sintáctico de scripts de despliegue, `npm test` (Vitest 4), scripts de comprobación, build del frontend Astro y la suite Playwright sobre Chromium. Este caso de estudio **no enlaza** ese workflow ni afirma el resultado de una ejecución concreta en el momento de la lectura.
 
 ### Comprobaciones manuales de despliegue
 
-* Arranque del servicio, backup y restore en el entorno documentado.
-* Login, RBAC, filtros, paginación y exportación en validación humana previa a una promoción.
+* Arranque del servicio, backup (incluida validación previa de la copia SQLite) y restore en el entorno documentado.
+* Login, RBAC, protección del último administrador activo, filtros, paginación y exportación en validación humana previa a una promoción.
 
 | Área | Caso | Tipo | Resultado esperado |
 | ---- | ---- | ---- | ------------------ |
@@ -531,14 +547,18 @@ En el repositorio privado, la integración continua ejecuta, entre otras tareas:
 | Exportación | Consulta filtrada | Funcional | Todos los coincidentes, sin `LIMIT` |
 | Dedup tarjeta | Reimportar CSV | Regresión | Nuevas filas (sin dedup bancaria) |
 | Edición secuencial | Navegación con filtro activo | E2E | Respeta orden/filtro; confirma si hay cambios sin guardar |
+| Administración | Quitar el último admin activo | Integración | La operación concurrente o aislada se rechaza |
+| Backup | Copia SQLite inválida | Integración | La validación previa impide tratarla como restore válido |
+| Despliegue | Timeout de red en `npm ci` | Operación | Diagnóstico con `journalctl`; recuperación con instalación limpia, sin restaurar la BD |
 
 ---
 
 ## Despliegue
 
-* **Ubuntu (despliegue documentado):** en noviembre de 2026 se documentó el despliegue de **v3.2.0** en un entorno Ubuntu con la aplicación gestionada mediante **systemd**, acceso restringido a la red local y procedimiento controlado de actualización. La documentación privada registra validación técnica posterior al despliegue y confirmación funcional del operador. Este caso de estudio **no** publica identificadores de infraestructura ni afirma una inspección directa del host.
+* **Ubuntu (despliegue documentado):** **v3.3.0** se publicó el **19/12/2026** y se documentó su despliegue el **20/12/2026** en un entorno Ubuntu con la aplicación gestionada mediante **systemd**, acceso restringido a la red local y procedimiento controlado de actualización. El despliegue previo de **v3.2.0** (noviembre de 2026) permanece como antecedente. La documentación privada registra validación técnica posterior al despliegue y confirmación funcional del operador. Este caso de estudio **no** publica identificadores de infraestructura ni afirma una inspección directa del host.
+* **Incidencia de actualización:** durante una actualización documentada se produjo un timeout de red en `npm ci`, una instalación incompleta de dependencias y un bucle de reinicios. La recuperación no requirió rollback ni restauración de la base. Detalle anonimizado: [docs/incidents/deployment-dependency-recovery.md](docs/incidents/deployment-dependency-recovery.md). La corrección del script de despliegue asociada a un falso positivo está **en desarrollo** y no se presenta aquí como implementada ni publicada.
 * **Alcance de las pruebas en ese entorno:** no se afirma aquí que se haya ejecutado una batería completa de pruebas humanas sobre el entorno de producción.
-* **Windows:** opción documentada con PowerShell y NSSM; la validación de Astro en ese entorno permanece **diferida**.
+* **Windows:** opción documentada con PowerShell y NSSM; la validación en ese entorno permanece **pendiente**.
 
 ---
 
@@ -558,7 +578,8 @@ Las mejoras documentales de este repositorio público siguen el mismo esquema: r
 
 * Red local; código privado; `.env` y SQLite fuera de Git.
 * Autenticación por sesión; RBAC en backend; rate limit en login y subidas.
-* Confirmación en restore; backups fuera del repositorio.
+* Protección concurrente para conservar al menos un administrador activo.
+* Confirmación en restore; validación previa de backups SQLite; backups fuera del repositorio.
 * Las respuestas de error no controlado (`500`) pueden incluir información procedente del error; **revisar y endurecer** lo expuesto al cliente es una mejora pendiente (sin documentar aquí campos ni mensajes internos).
 * Este repo público no incluye código de producción, credenciales, bases, CSV reales ni datos financieros reales.
 
@@ -619,7 +640,7 @@ La autorización actual en Node.js debería revisarse para combinarse con polít
 | `strftime('%Y-%m', …)` | `DATE_TRUNC('month', …)` |
 | Servicio en red local | Despliegue web controlado |
 
-En el código de la versión documentada (**v3.2.0**), CashFlow Control **no** utiliza Next.js, Supabase, PostgreSQL, Tailwind, shadcn/ui, Vercel ni RLS.
+En el código de la versión documentada (**v3.3.0**), CashFlow Control **no** utiliza Next.js, Supabase, PostgreSQL, Tailwind, shadcn/ui, Vercel ni RLS.
 
 ---
 
@@ -633,7 +654,8 @@ En el código de la versión documentada (**v3.2.0**), CashFlow Control **no** u
 * Endurecimiento de la información incluida en respuestas de error (`500`) hacia el cliente.
 * TypeScript: evaluación futura / decisión diferida (no hay compromiso de migración en la versión documentada).
 * Trazabilidad administrativa aún mejorable.
-* Validación de Astro en Windows diferida.
+* Validación en Windows pendiente.
+* Corrección del falso positivo del script de despliegue ante una instalación incompleta de dependencias: **en desarrollo**, no presentada como publicada.
 
 ---
 
@@ -646,11 +668,12 @@ En el código de la versión documentada (**v3.2.0**), CashFlow Control **no** u
 * Evaluación de transacción por lote de importación.
 * Índices adicionales por fecha/canal tras medir el plan de consultas.
 * Evaluación futura de TypeScript (decisión diferida).
-* Mejora del proceso de despliegue y actualización.
+* Mejora del proceso de despliegue y actualización, incluida la corrección **en desarrollo** del falso positivo detectado cuando `npm ci` no completa la instalación.
+* Validación pendiente del despliegue en Windows.
 * Evaluación futura de PostgreSQL si cambian concurrencia o multiempresa.
-* Exploración de funciones de inteligencia artificial en una futura versión **4.0** (intención de evolución; **no implementada** en v3.2.0).
+* Exploración de funciones de inteligencia artificial en una futura versión **4.0** (intención de evolución; **no implementada** en v3.3.0).
 
-El shell con **Astro estático** y la **edición secuencial de movimientos** ya forman parte de la versión publicada documentada aquí. Norma 43 (importación y exportación) **ya está implementada**.
+El shell con **Astro estático** y la **edición secuencial de movimientos** ya forman parte de la versión publicada documentada aquí. Norma 43 (importación y exportación) **ya está implementada**. La validación previa de backups SQLite y la protección concurrente del último administrador activo forman parte de **v3.3.0**.
 
 ---
 
@@ -662,6 +685,7 @@ El shell con **Astro estático** y la **edición secuencial de movimientos** ya 
 * Implementar autenticación, RBAC e importaciones robustas.
 * Mejorar flujos de revisión (edición secuencial) sin romper filtros ni ordenación.
 * Diagnosticar fallos con fixtures, causa raíz y regresión.
+* Recuperar un servicio Node.js tras una instalación incompleta de dependencias sin restaurar la base de datos.
 * Operar con Git (ramas, PR, versiones) y proteger producción.
 * Usar agentes de IA sin ceder el control técnico.
 
@@ -677,7 +701,9 @@ Puedo profundizar, sobre código privado bajo NDA o pantalla compartida controla
 * deduplicación bancaria frente a reimportación de tarjeta;
 * el caso `eur.` y la regresión asociada;
 * la edición secuencial (contexto de filtro, dirty state, continuidad tras guardar);
-* el flujo de backup/restore y el despliegue documentado con systemd.
+* la validación previa de backups SQLite y la protección del último administrador activo;
+* el flujo de backup/restore y el despliegue documentado con systemd;
+* el diagnóstico con `journalctl` y la recuperación tras un `npm ci` incompleto.
 
 ---
 
@@ -686,6 +712,7 @@ Puedo profundizar, sobre código privado bajo NDA o pantalla compartida controla
 * [Visión general de la API](docs/api-overview.md)
 * [Flujo Git](docs/git-workflow.md)
 * [Caso: importación CSV de tarjeta](docs/incidents/csv-import-validation.md)
+* [Caso: recuperación de despliegue y dependencias](docs/incidents/deployment-dependency-recovery.md)
 * [ADR 0001 — SQLite](docs/decisions/0001-use-sqlite-for-controlled-local-deployment.md)
 * [ADR 0002 — Código privado](docs/decisions/0002-keep-production-source-private.md)
 * [Fixture CSV ficticio](assets/examples/card-import-demo.csv)
