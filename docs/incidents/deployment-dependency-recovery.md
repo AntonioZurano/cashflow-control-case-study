@@ -35,7 +35,7 @@ No se publican aquí duraciones, recuentos de reinicio ni volúmenes de datos de
 | # | Hipótesis | Resultado |
 | - | --------- | --------- |
 | 1 | La release publicada era incorrecta o incompleta | Descartada: el código de la versión no explicaba un módulo de dependencia ausente en cada arranque |
-| 2 | Las bases SQLite estaban corruptas o eran incompatibles | Descartada como causa del bucle tras `PRAGMA integrity_check` sobre los ficheros persistentes; esa comprobación no demuestra igualdad completa de los datos |
+| 2 | Las bases SQLite estaban corruptas o eran incompatibles | Descartada como causa del bucle: `MODULE_NOT_FOUND` y la recuperación satisfactoria tras reinstalar dependencias apuntan a la instalación, no a SQLite. `PRAGMA integrity_check` comprueba la integridad estructural de los ficheros; no acredita por sí solo la compatibilidad del esquema con la aplicación ni demuestra igualdad completa de los datos |
 | 3 | Faltaba una variable de entorno o un secreto de arranque | Descartada: el fallo apuntaba a un módulo de dependencia, no a configuración |
 | 4 | `npm ci` no completó la instalación tras un timeout de red observado | Confirmada la instalación incompleta; la causa concreta del timeout sigue sin demostrarse |
 | 5 | systemd reiniciaba porque el proceso moría al importar dependencias | Confirmada |
@@ -49,7 +49,7 @@ El diagnóstico siguió un orden conservador: primero el servicio, después las 
 2. Relacionar cada reinicio con el mismo error de arranque de Node.js.
 3. Comprobar si el fallo era `MODULE_NOT_FOUND` y si el módulo pertenecía al conjunto de dependencias, no al código de negocio.
 4. Revisar si `npm ci` había podido terminar o si el timeout de red había dejado la instalación a medias.
-5. No restaurar las bases ni revertir la versión mientras no hubiera evidencia de daño en SQLite.
+5. Evaluar de forma independiente la necesidad de revertir la versión de la aplicación y la de restaurar los datos. Ante la evidencia de una instalación incompleta de dependencias, priorizar su recuperación sin modificar las bases SQLite.
 
 `journalctl` permitió ver la secuencia operativa sin exponer, en este repositorio, las líneas originales del entorno de producción: arranque, error de módulo ausente, salida del proceso y nuevo intento de systemd.
 
