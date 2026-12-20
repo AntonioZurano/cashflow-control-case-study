@@ -1,4 +1,4 @@
-# CashFlow Control — Caso de estudio
+# Cashflow Control — Caso de estudio
 
 Cashflow Control es una aplicación interna de gestión de caja y tesorería que permite registrar, clasificar, importar y analizar movimientos financieros en un entorno controlado.
 
@@ -12,7 +12,7 @@ Este caso de estudio describe Cashflow Control **v3.3.0**, publicado el **19/12/
 
 ## Resumen ejecutivo
 
-CashFlow Control centraliza ingresos y gastos que antes vivían en hojas de cálculo dispersas, en un contexto empresarial interno. Desarrollé el proyecto completo: interfaz con **Astro (estático)** y **JavaScript** en el cliente, API REST con Node.js y Express, esquema SQLite, autenticación con sesiones, autorización por roles (`user` / `admin`), importaciones (CSV de tarjeta, XLS/XLSX bancario y Norma 43), exportadores, dashboards con agregaciones SQL, edición secuencial de movimientos, copias de seguridad y despliegue en red local.
+Cashflow Control centraliza ingresos y gastos que antes vivían en hojas de cálculo dispersas, en un contexto empresarial interno. Desarrollé el proyecto completo: interfaz con **Astro (estático)** y **JavaScript** en el cliente, API REST con Node.js y Express, esquema SQLite, autenticación con sesiones, autorización por roles (`user` / `admin`), importaciones (CSV de tarjeta, XLS/XLSX bancario y Norma 43), exportadores, dashboards con agregaciones SQL, edición secuencial de movimientos, copias de seguridad y despliegue en red local.
 
 La aplicación está en uso en un entorno real controlado. El código permanece privado porque contiene lógica e información empresarial. Este caso de estudio utiliza exclusivamente información ficticia o anonimizada.
 
@@ -40,7 +40,7 @@ La gestión de ingresos y gastos mediante hojas de cálculo dificulta conocer el
 
 ## Solución desarrollada
 
-CashFlow Control permite:
+Cashflow Control permite:
 
 * Registrar ingresos y gastos con validación.
 * Consultar saldo, listados filtrados y evolución temporal.
@@ -49,8 +49,8 @@ CashFlow Control permite:
 * Importar extractos de tarjeta y banco (CSV, XLS/XLSX, Norma 43).
 * Exportar CSV y Norma 43 respetando filtros (sin limitarse a la página visible).
 * Visualizar dashboards y tendencias.
-* Administrar usuarios, reglas de clasificación y cuentas bancarias, sin poder dejar el sistema sin un administrador activo.
-* Crear y restaurar copias de seguridad de la base SQLite, con validación previa de la copia.
+* Administrar usuarios, reglas de clasificación y cuentas bancarias. Las operaciones administrativas concurrentes sobre la misma base SQLite no pueden dejar el sistema sin un administrador activo.
+* Crear y restaurar copias de seguridad de la base SQLite, con validación previa de integridad y compatibilidad mínima del esquema.
 
 Diseñada para ejecutarse dentro de una red local, con los datos en infraestructura controlada por la organización.
 
@@ -67,8 +67,8 @@ Esta capacidad forma parte del **código publicado en v3.2.0** y se conserva en 
 La versión **v3.3.0** es una release de mantenimiento sobre la base funcional de v3.2.0. Según la documentación de publicación y despliegue:
 
 * Actualización de dependencias y trabajo de mantenimiento, con **Astro 7.4.13**, **Vitest 4** y motor **Node.js ≥ 22.23.4**.
-* **Validación previa** de copias de seguridad SQLite antes de darlas por utilizables en el flujo de restore.
-* **Protección concurrente** del último administrador activo: el backend impide que operaciones simultáneas dejen el sistema sin ningún administrador activo.
+* **Validación previa** de copias de seguridad SQLite mediante integridad y compatibilidad mínima del esquema antes del reemplazo. Esa comprobación reduce el riesgo de restore, pero no identifica de forma infalible cualquier backup.
+* **Protección concurrente** del último administrador activo: cubre operaciones administrativas concurrentes sobre la misma base SQLite e impide que el sistema quede sin ningún administrador activo.
 * Continuidad de **CI y pruebas automatizadas** (Vitest, scripts de comprobación, build del frontend y e2e) en el repositorio privado.
 * Despliegue documentado en **Ubuntu** el 20/12/2026. **Windows** permanece **pendiente de validación**.
 
@@ -533,8 +533,10 @@ En el repositorio privado, la integración continua ejecuta, entre otras tareas:
 
 ### Comprobaciones manuales de despliegue
 
-* Arranque del servicio, backup (incluida validación previa de la copia SQLite) y restore en el entorno documentado.
-* Login, RBAC, protección del último administrador activo, filtros, paginación y exportación en validación humana previa a una promoción.
+* **Restauración:** ensayada en un entorno aislado con datos sintéticos. Este caso de estudio no atribuye ese ensayo al entorno de producción.
+* **Producción:** comprobaciones de integridad y funcionales. No se atribuyen a producción pruebas de concurrencia, restauración ni ensayos destructivos.
+* **Incidente de dependencias:** recuperación manual en producción. En ese incidente no se ejecutó rollback ni restore.
+* Login, RBAC, filtros, paginación y exportación en validación humana previa a una promoción.
 
 | Área | Caso | Tipo | Resultado esperado |
 | ---- | ---- | ---- | ------------------ |
@@ -547,16 +549,16 @@ En el repositorio privado, la integración continua ejecuta, entre otras tareas:
 | Exportación | Consulta filtrada | Funcional | Todos los coincidentes, sin `LIMIT` |
 | Dedup tarjeta | Reimportar CSV | Regresión | Nuevas filas (sin dedup bancaria) |
 | Edición secuencial | Navegación con filtro activo | E2E | Respeta orden/filtro; confirma si hay cambios sin guardar |
-| Administración | Quitar el último admin activo | Integración | La operación concurrente o aislada se rechaza |
-| Backup | Copia SQLite inválida | Integración | La validación previa impide tratarla como restore válido |
-| Despliegue | Timeout de red en `npm ci` | Operación | Diagnóstico con `journalctl`; recuperación con instalación limpia, sin restaurar la BD |
+| Administración | Quitar el último admin activo | Integración | Las operaciones administrativas concurrentes sobre la misma base SQLite se rechazan si dejarían el sistema sin admin activo |
+| Backup | Copia SQLite no íntegra o con esquema incompatible | Integración | La validación previa impide el reemplazo; no se afirma detección infalible de cualquier backup |
+| Despliegue | Timeout de red en `npm ci` | Operación | Recuperación manual en producción, sin rollback ni restore |
 
 ---
 
 ## Despliegue
 
 * **Ubuntu (despliegue documentado):** **v3.3.0** se publicó el **19/12/2026** y se documentó su despliegue el **20/12/2026** en un entorno Ubuntu con la aplicación gestionada mediante **systemd**, acceso restringido a la red local y procedimiento controlado de actualización. El despliegue previo de **v3.2.0** (noviembre de 2026) permanece como antecedente. La documentación privada registra validación técnica posterior al despliegue y confirmación funcional del operador. Este caso de estudio **no** publica identificadores de infraestructura ni afirma una inspección directa del host.
-* **Incidencia de actualización:** durante una actualización documentada se observó un timeout de red en `npm ci`, una instalación incompleta de dependencias y un bucle de reinicios. La causa concreta del timeout sigue sin demostrarse. La recuperación manual se completó sin rollback ni restauración de la base, y no se afirma una comparación exhaustiva de registros. Detalle anonimizado: [docs/incidents/deployment-dependency-recovery.md](docs/incidents/deployment-dependency-recovery.md). El defecto de falso PASS del helper de despliegue quedó identificado; su corrección está **en desarrollo** y no se presenta aquí como implementada ni publicada.
+* **Incidencia de actualización:** durante una actualización documentada se observó un timeout de red en `npm ci`, una instalación incompleta de dependencias y un bucle de reinicios. La causa concreta del timeout sigue sin demostrarse. La recuperación manual en producción se completó sin rollback ni restauración de las bases. `PRAGMA integrity_check` no se presenta como prueba de igualdad completa de los datos. Detalle anonimizado: [docs/incidents/deployment-dependency-recovery.md](docs/incidents/deployment-dependency-recovery.md). El defecto de falso PASS del helper de despliegue quedó identificado; su corrección está **en desarrollo** y no se presenta aquí como implementada ni publicada.
 * **Alcance de las pruebas en ese entorno:** no se afirma aquí que se haya ejecutado una batería completa de pruebas humanas sobre el entorno de producción.
 * **Windows:** opción documentada con PowerShell y NSSM; la validación en ese entorno permanece **pendiente**.
 
@@ -578,8 +580,8 @@ Las mejoras documentales de este repositorio público siguen el mismo esquema: r
 
 * Red local; código privado; `.env` y SQLite fuera de Git.
 * Autenticación por sesión; RBAC en backend; rate limit en login y subidas.
-* Protección concurrente para conservar al menos un administrador activo.
-* Confirmación en restore; validación previa de backups SQLite; backups fuera del repositorio.
+* Protección de operaciones administrativas concurrentes sobre la misma base SQLite para conservar al menos un administrador activo.
+* Confirmación en restore; validación previa de backups SQLite por integridad y compatibilidad mínima del esquema; backups fuera del repositorio.
 * Las respuestas de error no controlado (`500`) pueden incluir información procedente del error; **revisar y endurecer** lo expuesto al cliente es una mejora pendiente (sin documentar aquí campos ni mensajes internos).
 * Este repo público no incluye código de producción, credenciales, bases, CSV reales ni datos financieros reales.
 
@@ -625,13 +627,13 @@ ADR: [docs/decisions/0002-keep-production-source-private.md](docs/decisions/0002
 
 ## Cómo trasladaría estos fundamentos a PostgreSQL y Supabase
 
-Propuesta arquitectónica; **no** está implementada en CashFlow Control.
+Propuesta arquitectónica; **no** está implementada en Cashflow Control.
 
 SQLite y PostgreSQL comparten el núcleo relacional: SQL, restricciones, joins, agregaciones e índices. PostgreSQL aportaría más concurrencia de escritura, tipos más ricos y funciones avanzadas. Supabase ofrece PostgreSQL administrado, autenticación, almacenamiento, APIs y Row Level Security.
 
 La autorización actual en Node.js debería revisarse para combinarse con políticas RLS. Los roles `user` / `admin` no se traducen automáticamente a RLS sin un modelo de organizaciones y pertenencias. Las series temporales pasarían de `strftime` a `DATE_TRUNC`. Las migraciones deberían versionarse. Las credenciales privilegiadas no deben llegar al cliente. Una migración exigiría pruebas de integridad, rendimiento y rollback.
 
-| CashFlow Control actual | Posible equivalente |
+| Cashflow Control actual | Posible equivalente |
 | ----------------------- | ------------------- |
 | SQLite local | PostgreSQL administrado |
 | Sesión gestionada por Node.js | Supabase Auth u otro proveedor |
@@ -640,7 +642,7 @@ La autorización actual en Node.js debería revisarse para combinarse con polít
 | `strftime('%Y-%m', …)` | `DATE_TRUNC('month', …)` |
 | Servicio en red local | Despliegue web controlado |
 
-En el código de la versión documentada (**v3.3.0**), CashFlow Control **no** utiliza Next.js, Supabase, PostgreSQL, Tailwind, shadcn/ui, Vercel ni RLS.
+En el código de la versión documentada (**v3.3.0**), Cashflow Control **no** utiliza Next.js, Supabase, PostgreSQL, Tailwind, shadcn/ui, Vercel ni RLS.
 
 ---
 
@@ -685,7 +687,7 @@ El shell con **Astro estático** y la **edición secuencial de movimientos** ya 
 * Implementar autenticación, RBAC e importaciones robustas.
 * Mejorar flujos de revisión (edición secuencial) sin romper filtros ni ordenación.
 * Diagnosticar fallos con fixtures, causa raíz y regresión.
-* Recuperar un servicio Node.js tras una instalación incompleta de dependencias sin restaurar la base de datos.
+* Recuperar un servicio Node.js tras una instalación incompleta de dependencias sin rollback ni restauración de las bases.
 * Operar con Git (ramas, PR, versiones) y proteger producción.
 * Usar agentes de IA sin ceder el control técnico.
 
@@ -701,7 +703,7 @@ Puedo profundizar, sobre código privado bajo NDA o pantalla compartida controla
 * deduplicación bancaria frente a reimportación de tarjeta;
 * el caso `eur.` y la regresión asociada;
 * la edición secuencial (contexto de filtro, dirty state, continuidad tras guardar);
-* la validación previa de backups SQLite y la protección del último administrador activo;
+* la validación previa de backups SQLite por integridad y esquema mínimo, y la protección concurrente del último administrador activo;
 * el flujo de backup/restore y el despliegue documentado con systemd;
 * el diagnóstico con `journalctl` y la recuperación tras un `npm ci` incompleto.
 

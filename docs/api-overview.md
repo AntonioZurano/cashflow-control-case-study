@@ -1,144 +1,144 @@
-# Vision general de la API (anonimizada)
+# Visión general de la API (anonimizada)
 
-Descripcion **conceptual** de capacidades, metodos HTTP y permisos de CashFlow Control, contrastada con la version publicada de referencia (**v3.3.0**, publicada el 19/12/2026). **No** es un contrato de API ni un mapa de rutas ejecutables: el codigo de produccion permanece privado y las rutas reales no se publican aqui. Las capacidades de **v3.2.0** se conservan.
+Descripción **conceptual** de capacidades, métodos HTTP y permisos de Cashflow Control, contrastada con la versión publicada de referencia (**v3.3.0**, publicada el 19/12/2026). **No** es un contrato de API ni un mapa de rutas ejecutables: el código de producción permanece privado y las rutas reales no se publican aquí. Las capacidades de **v3.2.0** se conservan.
 
-Autenticacion: sesion por cookie tras un `POST` de inicio de sesion bajo el grupo de autenticacion. Roles verificados en backend: `user` y `admin`.
+Autenticación: sesión por cookie tras un `POST` de inicio de sesión bajo el grupo de autenticación. Roles verificados en backend: `user` y `admin`.
 
 ## Matriz de permisos
 
-| Accion | Usuario (`user`) | Administrador (`admin`) |
+| Acción | Usuario (`user`) | Administrador (`admin`) |
 | ------ | ----------------: | ----------------------: |
-| Iniciar / cerrar sesion | Si | Si |
-| Consultar movimientos y resumenes | Si | Si |
-| Crear, editar o eliminar movimientos | Si | Si |
-| Recategorizar movimientos y aplicar reglas a movimientos | Si | Si |
-| Consultar dashboard y tendencias | Si | Si |
-| Consultar subcategorias | Si | Si |
-| Crear / editar / desactivar subcategorias | No | Si |
-| Gestionar el catalogo de reglas de clasificacion (CRUD) | No | Si |
-| Gestionar cuentas bancarias (Norma 43) | No | Si |
-| Importar CSV tarjeta / XLS-XLSX / Norma 43 | No | Si |
-| Exportar CSV o Norma 43 | No | Si |
-| Gestionar lotes de importacion (listar / eliminar) | No | Si |
-| Gestionar usuarios | No | Si |
-| Descargar copia de seguridad o restaurar una copia | No | Si |
+| Iniciar / cerrar sesión | Sí | Sí |
+| Consultar movimientos y resúmenes | Sí | Sí |
+| Crear, editar o eliminar movimientos | Sí | Sí |
+| Recategorizar movimientos y aplicar reglas a movimientos | Sí | Sí |
+| Consultar dashboard y tendencias | Sí | Sí |
+| Consultar subcategorías | Sí | Sí |
+| Crear / editar / desactivar subcategorías | No | Sí |
+| Gestionar el catálogo de reglas de clasificación (CRUD) | No | Sí |
+| Gestionar cuentas bancarias (Norma 43) | No | Sí |
+| Importar CSV tarjeta / XLS-XLSX / Norma 43 | No | Sí |
+| Exportar CSV o Norma 43 | No | Sí |
+| Gestionar lotes de importación (listar / eliminar) | No | Sí |
+| Gestionar usuarios | No | Sí |
+| Descargar copia de seguridad o restaurar una copia | No | Sí |
 
-La proteccion no depende de ocultar botones en el frontend: el middleware comprueba sesion y rol antes de ejecutar la operacion.
+La protección no depende de ocultar botones en el frontend: el middleware comprueba sesión y rol antes de ejecutar la operación.
 
-En **v3.3.0**, la gestion de usuarios incluye una **proteccion concurrente del ultimo administrador activo**: el backend rechaza operaciones que, de forma aislada o simultanea, dejarian el sistema sin ningun administrador activo. La descarga o restauracion de una copia SQLite permanece restringida a administradores; antes de tratar un fichero como copia utilizable se aplica una **validacion previa** del backup.
+En **v3.3.0**, la gestión de usuarios incluye una **protección concurrente del último administrador activo**: cubre operaciones administrativas concurrentes sobre la misma base SQLite y rechaza las que, de forma aislada o simultánea, dejarían el sistema sin ningún administrador activo. La descarga o restauración de una copia SQLite permanece restringida a administradores. Antes del reemplazo se aplica una **validación previa** de integridad y compatibilidad mínima del esquema; esa comprobación no identifica de forma infalible cualquier backup.
 
-## Flujo de una peticion protegida
+## Flujo de una petición protegida
 
-1. El frontend envia una solicitud autenticada (cookie de sesion).
-2. El middleware valida la sesion.
+1. El frontend envía una solicitud autenticada (cookie de sesión).
+2. El middleware valida la sesión.
 3. El backend determina usuario y rol.
 4. La ruta o servicio comprueba el permiso (`requireAuth` / `requireRole`).
-5. Se validan y normalizan los parametros.
+5. Se validan y normalizan los parámetros.
 6. Se ejecuta una consulta parametrizada.
-7. Se devuelve la informacion autorizada para esa operacion.
-8. Las operaciones sensibles (backup, restore, import) usan limites de tasa en las subidas y en el login.
+7. Se devuelve la información autorizada para esa operación.
+8. Las operaciones sensibles (backup, restore, import) usan límites de tasa en las subidas y en el login.
 
 ## Capacidades por grupo funcional
 
-Las tablas siguientes describen **operaciones**, no URLs de produccion. Los metodos HTTP y el nivel de auth se indican solo cuando estan verificados en la release de referencia.
+Las tablas siguientes describen **operaciones**, no URLs de producción. Los métodos HTTP y el nivel de autenticación se indican solo cuando están verificados en la release de referencia.
 
 ### Salud
 
-| Operacion | Metodo | Auth | Notas |
+| Operación | Método | Auth | Notas |
 | --------- | ------ | ---- | ----- |
-| Comprobar disponibilidad del servicio | GET | Publica | Respuesta de estado sin autenticacion |
+| Comprobar disponibilidad del servicio | GET | Pública | Respuesta de estado sin autenticación |
 
-### Autenticacion
+### Autenticación
 
-| Operacion | Metodo | Auth | Notas |
+| Operación | Método | Auth | Notas |
 | --------- | ------ | ---- | ----- |
-| Iniciar sesion | POST | Publica + rate limit | Credenciales obligatorias; usuarios inactivos rechazados |
-| Cerrar sesion | POST | Autenticado | Invalida la sesion actual |
-| Consultar el usuario de la sesion (si existe) | GET | Sesion opcional | Sin cookie valida no exige 401; no sustituye a las rutas protegidas |
+| Iniciar sesión | POST | Pública + rate limit | Credenciales obligatorias; usuarios inactivos rechazados |
+| Cerrar sesión | POST | Autenticado | Invalida la sesión actual |
+| Consultar el usuario de la sesión (si existe) | GET | Sesión opcional | Sin cookie válida no exige 401; no sustituye a las rutas protegidas |
 
-Codigos habituales en este grupo (verificados): `200`, `400` (entrada invalida), `401`, `429`, y `500` ante fallo interno de sesion.
+Códigos habituales en este grupo (verificados): `200`, `400` (entrada inválida), `401`, `429`, y `500` ante fallo interno de sesión.
 
 ### Movimientos
 
-| Operacion | Metodo | Auth | Notas |
+| Operación | Método | Auth | Notas |
 | --------- | ------ | ---- | ----- |
-| Listar movimientos filtrados, ordenados y paginados | GET | Autenticado | Filtros tipicos: fechas, canal/origen, subcategoria, tipo, texto libre, pagina y ordenacion |
-| Crear movimiento | POST | Autenticado | Validacion de tipo, importe positivo y demas reglas de negocio |
+| Listar movimientos filtrados, ordenados y paginados | GET | Autenticado | Filtros típicos: fechas, canal/origen, subcategoría, tipo, texto libre, página y ordenación |
+| Crear movimiento | POST | Autenticado | Validación de tipo, importe positivo y demás reglas de negocio |
 | Actualizar movimiento | PUT | Autenticado | |
 | Eliminar movimiento | DELETE | Autenticado | |
 | Obtener resumen de ingresos y gastos | GET | Autenticado | Totales coherentes con los filtros aplicables |
-| Recategorizar movimientos en bloque | POST | Autenticado | Distinto del CRUD del catalogo de reglas |
-| Aplicar reglas de clasificacion a movimientos | POST | Autenticado | Usuarios autenticados pueden **aplicar**; no gestiona el catalogo |
+| Recategorizar movimientos en bloque | POST | Autenticado | Distinto del CRUD del catálogo de reglas |
+| Aplicar reglas de clasificación a movimientos | POST | Autenticado | Usuarios autenticados pueden **aplicar**; no gestiona el catálogo |
 
 ### Dashboard
 
-| Operacion | Metodo | Auth | Notas |
+| Operación | Método | Auth | Notas |
 | --------- | ------ | ---- | ----- |
 | Agregaciones del periodo | GET | Autenticado | |
 | Series temporales mensuales | GET | Autenticado | |
 
-### Subcategorias
+### Subcategorías
 
-| Operacion | Metodo | Auth | Notas |
+| Operación | Método | Auth | Notas |
 | --------- | ------ | ---- | ----- |
-| Consultar el catalogo | GET | Autenticado | |
-| Crear, editar o desactivar entradas del catalogo | POST / PUT / DELETE | Admin | |
+| Consultar el catálogo | GET | Autenticado | |
+| Crear, editar o desactivar entradas del catálogo | POST / PUT / DELETE | Admin | |
 
-### Reglas de clasificacion
+### Reglas de clasificación
 
-| Operacion | Metodo | Auth | Notas |
+| Operación | Método | Auth | Notas |
 | --------- | ------ | ---- | ----- |
-| Gestionar el catalogo de patrones (listar, crear, editar, eliminar) | GET / POST / PUT / DELETE | Admin | Solo administracion del catalogo |
+| Gestionar el catálogo de patrones (listar, crear, editar, eliminar) | GET / POST / PUT / DELETE | Admin | Solo administración del catálogo |
 | Aplicar esas reglas a movimientos | POST | Autenticado | Ver grupo Movimientos |
 
 ### Cuentas bancarias
 
-| Operacion | Metodo | Auth | Notas |
+| Operación | Método | Auth | Notas |
 | --------- | ------ | ---- | ----- |
-| Consultar, crear, editar, eliminar y marcar cuenta por defecto | GET / POST / PUT / DELETE (+ operacion de default) | Admin | Metadatos para exportacion Norma 43 |
+| Consultar, crear, editar, eliminar y marcar cuenta por defecto | GET / POST / PUT / DELETE (+ operación de default) | Admin | Metadatos para exportación Norma 43 |
 
-### Importacion y exportacion
+### Importación y exportación
 
-| Operacion | Metodo | Auth | Notas |
+| Operación | Método | Auth | Notas |
 | --------- | ------ | ---- | ----- |
-| Importar CSV de tarjeta | POST | Admin + rate limit en subida | Persistencia fila a fila (sin transaccion global del lote) |
-| Importar extracto XLS/XLSX bancario | POST | Admin + rate limit en subida | Deduplicacion bancaria aplicable |
+| Importar CSV de tarjeta | POST | Admin + rate limit en subida | Persistencia fila a fila (sin transacción global del lote) |
+| Importar extracto XLS/XLSX bancario | POST | Admin + rate limit en subida | Deduplicación bancaria aplicable |
 | Importar Norma 43 | POST | Admin + rate limit en subida | |
-| Exportar movimientos a CSV | GET | Admin | Respeta filtros; sin paginacion |
+| Exportar movimientos a CSV | GET | Admin | Respeta filtros; sin paginación |
 | Exportar Norma 43 | GET | Admin | |
-| Listar lotes de importacion | GET | Admin | Resumen por identificador de lote |
-| Eliminar un lote de importacion | DELETE | Admin | Capacidad administrativa de limpieza |
-| Descargar registro (log) de una importacion | GET | Admin | Diagnostico operativo; sin publicar nombres de fichero reales |
+| Listar lotes de importación | GET | Admin | Resumen por identificador de lote |
+| Eliminar un lote de importación | DELETE | Admin | Capacidad administrativa de limpieza |
+| Descargar registro (log) de una importación | GET | Admin | Diagnóstico operativo; sin publicar nombres de fichero reales |
 
-Efectos secundarios tipicos: creacion de movimientos, posible alta automatica de subcategorias, contadores de importados / omitidos / errores.
+Efectos secundarios típicos: creación de movimientos, posible alta automática de subcategorías, contadores de importados / omitidos / errores.
 
-### Administracion de usuarios y copias
+### Administración de usuarios y copias
 
-| Operacion | Metodo | Auth | Notas |
+| Operación | Método | Auth | Notas |
 | --------- | ------ | ---- | ----- |
-| Gestionar usuarios | GET / POST / PUT / DELETE | Admin | Incluye la proteccion concurrente del ultimo administrador activo |
-| Descargar copia de la base SQLite | GET | Admin | Genera/sirve la descarga; no implica un endpoint generico de «crear backup» separado |
-| Subir una copia para restaurar | POST | Admin + rate limit en subida | Confirmacion en interfaz; limite de tamano de fichero; validacion previa del backup SQLite |
-| Ejecutar la restauracion | GET | Admin | Progreso comunicado por SSE |
+| Gestionar usuarios | GET / POST / PUT / DELETE | Admin | Incluye la protección concurrente del último administrador activo sobre la misma base SQLite |
+| Descargar copia de la base SQLite | GET | Admin | Genera/sirve la descarga; no implica un endpoint genérico de «crear backup» separado |
+| Subir una copia para restaurar | POST | Admin + rate limit en subida | Confirmación en interfaz; límite de tamaño de fichero; validación previa de integridad y esquema mínimo |
+| Ejecutar la restauración | GET | Admin | Progreso comunicado por SSE |
 
-## Codigos de respuesta habituales
+## Códigos de respuesta habituales
 
-| Codigo | Significado (verificado a nivel de uso) |
+| Código | Significado (verificado a nivel de uso) |
 | ------ | --------------------------------------- |
-| 200 / 201 | Operacion correcta |
-| 400 | Validacion de entrada |
-| 401 | Sesion ausente o invalida |
+| 200 / 201 | Operación correcta |
+| 400 | Validación de entrada |
+| 401 | Sesión ausente o inválida |
 | 403 | Rol insuficiente |
 | 404 | Recurso inexistente |
 | 409 | Conflicto (por ejemplo, unicidad) |
 | 429 | Rate limit (login y subidas) |
-| 500 | Error no controlado. La respuesta puede incluir informacion procedente del error; **revisar y endurecer** lo que se expone al cliente es una mejora pendiente. Este documento no reproduce campos ni mensajes internos. |
+| 500 | Error no controlado. La respuesta puede incluir información procedente del error; **revisar y endurecer** lo que se expone al cliente es una mejora pendiente. Este documento no reproduce campos ni mensajes internos. |
 
 ## Pruebas relevantes
 
-* Login / logout y restriccion por rol (`403` sin permiso).
-* Proteccion del ultimo administrador activo, incluida la concurrencia (Vitest 4).
-* Filtros y paginacion coherentes entre listado y `COUNT`.
-* Importacion CSV con importes y fechas limite (Vitest 4).
-* Exportacion sin `LIMIT`/`OFFSET`.
-* Backup y restore, incluida la validacion previa de copias SQLite: contemplados en la estrategia de pruebas y en comprobaciones manuales en entorno controlado. El restore es un procedimiento separado del rollback de codigo y requiere autorizacion explicita. No se afirma aqui el estado actual del servidor ni se publican resultados de una ejecucion concreta del despliegue documentado de v3.3.0 en Ubuntu (20/12/2026).
+* Login / logout y restricción por rol (`403` sin permiso).
+* Protección del último administrador activo, incluidas operaciones administrativas concurrentes sobre la misma base SQLite (Vitest 4).
+* Filtros y paginación coherentes entre listado y `COUNT`.
+* Importación CSV con importes y fechas límite (Vitest 4).
+* Exportación sin `LIMIT`/`OFFSET`.
+* Backup y restore, incluida la validación previa de copias SQLite por integridad y compatibilidad mínima del esquema: contemplados en la estrategia de pruebas automatizadas y en un ensayo de restauración en entorno aislado con datos sintéticos. El restore es un procedimiento separado del rollback de código y requiere autorización explícita. No se atribuyen a producción pruebas de concurrencia, restauración ni ensayos destructivos. No se afirma aquí el estado actual del servidor ni se publican resultados de una ejecución concreta del despliegue documentado de v3.3.0 en Ubuntu (20/12/2026).
