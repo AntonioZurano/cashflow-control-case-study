@@ -64,6 +64,51 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: python scripts/validate_docs.py --check privacy
 
+  validate-mermaid:
+    name: Validate Mermaid diagrams
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22.23.5
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.23.5"
+          package-manager-cache: false
+
+      - name: Install pinned Python dependencies
+        run: python -m pip install --require-hashes --no-deps -r requirements-docs.txt
+
+      - name: Install pinned Mermaid checker
+        working-directory: tools/mermaid-check
+        run: npm ci --ignore-scripts
+
+      - name: Mermaid checker unit tests
+        working-directory: tools/mermaid-check
+        run: node --test
+
+      - name: Mermaid Python integration tests
+        env:
+          MERMAID_INTEGRATION: "1"
+        run: >
+          python -m unittest
+          tests.test_validate_docs.MermaidIntegrationTests
+          tests.test_validate_docs.MermaidSubprocessCliTests
+          tests.test_validate_docs.MermaidSubprocessIntegrationTests
+          -v
+
+      - name: Mermaid diagram syntax
+        run: python scripts/validate_docs.py --check mermaid
+
   actionlint:
     name: Lint GitHub Actions workflows
     runs-on: ubuntu-latest

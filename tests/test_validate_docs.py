@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +22,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+import mermaid_check  # noqa: E402
 import validate_docs as vd  # noqa: E402
 
 VALID_SVG = (
@@ -636,6 +639,467 @@ class SymlinkTests(GitRepoTestCase):
         self.link("direct.md", target)
         with self.assertRaises(OSError):
             vd.read_tracked_bytes(self.repo.root, "direct.md")
+
+
+VALID_FLOWCHART = 'flowchart TD\n    A["Inicio"] --> B["Fin"]\n'
+VALID_SEQUENCE = (
+    "sequenceDiagram\n"
+    "    participant A as Usuario\n"
+    "    participant B as Sistema\n"
+    "    A->>B: Solicitud\n"
+    "    B-->>A: Respuesta\n"
+)
+VALID_ER = "erDiagram\n    USERS ||--o{ MOVEMENTS : crea\n    USERS {\n        integer id PK\n    }\n"
+MERMAID_READY = bool(shutil.which("node")) and (
+    REPO_ROOT / "tools" / "mermaid-check" / "node_modules" / "mermaid"
+).exists()
+MERMAID_INTEGRATION_REQUIRED = os.environ.get("MERMAID_INTEGRATION") == "1"
+
+
+def mermaid_fence(content: str, info: str = "mermaid") -> str:
+    return f"```{info}\n{content}```\n"
+
+
+class MermaidExtractionTests(FixtureTestCase):
+    def document(self, path: str, text: str) -> vd.MarkdownDocument:
+        self.repo.write(path, text)
+        return vd.parse_markdown(path, text, vd.make_markdown_parser())
+
+    def test_extracts_fenced_mermaid_diagrams(self) -> None:
+        document = self.document(
+            "README.md",
+            "# T\n\n" + mermaid_fence(VALID_FLOWCHART) + "\n" + mermaid_fence(VALID_SEQUENCE, "Mermaid"),
+        )
+        diagrams = mermaid_check.extract_diagrams(document)
+        self.assertEqual([item.content.strip().splitlines()[0] for item in diagrams], ["flowchart TD", "sequenceDiagram"])
+        self.assertEqual([item.fence_line for item in diagrams], [3, 8])
+        self.assertEqual([item.content_line for item in diagrams], [4, 9])
+
+    def test_info_string_accepts_extra_text_and_ignores_case(self) -> None:
+        self.assertTrue(mermaid_check.is_mermaid_fence("mermaid extra"))
+        self.assertTrue(mermaid_check.is_mermaid_fence("MERMAID"))
+        self.assertFalse(mermaid_check.is_mermaid_fence("sql"))
+        self.assertFalse(mermaid_check.is_mermaid_fence("notmermaid"))
+
+    def test_ignores_inline_indented_and_other_language_blocks(self) -> None:
+        text = (
+            "Mermaid is mentioned in prose.\n\n"
+            "`mermaid`\n\n"
+            "    flowchart TD\n"
+            "    A --> B\n\n"
+            "```sql\nSELECT 1;\n```\n\n"
+            "```javascript\nconsole.log('mermaid')\n```\n\n"
+            "```text\n```mermaid\nflowchart TD\n```\n```\n"
+        )
+        diagrams = mermaid_check.extract_diagrams(self.document("notes.md", text))
+        self.assertEqual(diagrams, [])
+
+    def test_markdown_without_diagrams_passes_without_node(self) -> None:
+        self.repo.write("README.md", "# T\n\nNo diagrams here.\n")
+        with mock.patch.object(mermaid_check, "invoke_checker", side_effect=AssertionError("node should not run")):
+            result = vd.check_mermaid(self.repo.root, ["README.md"])
+        self.assertEqual(result.findings, [])
+        self.assertIn("0 Mermaid diagrams", result.details)
+
+
+class MermaidProtocolTests(unittest.TestCase):
+    def test_rejects_invalid_json(self) -> None:
+        with self.assertRaises(vd.SetupError):
+            mermaid_check.parse_checker_response(b"not-json", [1])
+
+    def test_rejects_incomplete_results(self) -> None:
+        payload = json.dumps({"results": [{"id": 1, "ok": True}]}).encode()
+        with self.assertRaises(vd.SetupError):
+            mermaid_check.parse_checker_response(payload, [1, 2])
+
+    def test_rejects_duplicate_identifiers(self) -> None:
+        payload = json.dumps({"results": [{"id": 1, "ok": True}, {"id": 1, "ok": True}]}).encode()
+        with self.assertRaises(vd.SetupError):
+            mermaid_check.parse_checker_response(payload, [1])
+
+    def test_rejects_unknown_identifiers(self) -> None:
+        payload = json.dumps({"results": [{"id": 9, "ok": True}]}).encode()
+        with self.assertRaises(vd.SetupError):
+            mermaid_check.parse_checker_response(payload, [1])
+
+    def test_rejects_partial_success_shape(self) -> None:
+        payload = json.dumps({"results": [{"id": 1, "ok": True, "diagram": "secret"}]}).encode()
+        with self.assertRaises(vd.SetupError):
+            mermaid_check.parse_checker_response(payload, [1])
+
+    def assert_invalid_protocol(self, payload: object, expected_ids: list[int] | None = None) -> None:
+        raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        with self.assertRaises(vd.SetupError) as raised:
+            mermaid_check.parse_checker_response(raw, expected_ids or [1])
+        message = str(raised.exception)
+        self.assertNotIn("SYNTAX", message)
+        self.assertNotIn("secret", message)
+        self.assertNotRegex(message, r"[\{\[]")
+
+    def test_rejects_error_kind_list(self) -> None:
+        self.assert_invalid_protocol({"results": [{"id": 1, "ok": False, "error_kind": ["SYNTAX"]}]})
+
+    def test_rejects_error_kind_object(self) -> None:
+        self.assert_invalid_protocol({"results": [{"id": 1, "ok": False, "error_kind": {"code": "SYNTAX"}}]})
+
+    def test_rejects_error_kind_null(self) -> None:
+        self.assert_invalid_protocol({"results": [{"id": 1, "ok": False, "error_kind": None}]})
+
+    def test_rejects_error_kind_boolean(self) -> None:
+        self.assert_invalid_protocol({"results": [{"id": 1, "ok": False, "error_kind": True}]})
+
+    def test_rejects_error_kind_number(self) -> None:
+        self.assert_invalid_protocol({"results": [{"id": 1, "ok": False, "error_kind": 7}]})
+
+    def test_rejects_boolean_identifiers(self) -> None:
+        self.assert_invalid_protocol({"results": [{"id": True, "ok": True}]})
+
+    def test_rejects_unexpected_properties(self) -> None:
+        self.assert_invalid_protocol({"results": [{"id": 1, "ok": False, "error_kind": "SYNTAX", "detail": "secret"}]})
+
+    def test_rejects_incomplete_json_bytes(self) -> None:
+        self.assert_invalid_protocol(b'{"results":[{"id":1,"ok":')
+
+    def test_rejects_incorrect_result_types(self) -> None:
+        self.assert_invalid_protocol({"results": [{"id": "1", "ok": True}]})
+        self.assert_invalid_protocol({"results": "nope"})
+        self.assert_invalid_protocol({"results": [{"id": 1, "ok": "yes"}]})
+
+
+class MermaidCheckTests(FixtureTestCase):
+    def write_diagram(self, content: str, path: str = "README.md", info: str = "mermaid") -> None:
+        self.repo.write(path, "# T\n\n" + mermaid_fence(content, info))
+
+    def test_valid_diagrams_use_checker_results(self) -> None:
+        self.write_diagram(VALID_FLOWCHART)
+        response = json.dumps({"results": [{"id": 1, "ok": True}]}).encode()
+        with mock.patch.object(mermaid_check, "invoke_checker", return_value=response) as checker:
+            result = vd.check_mermaid(self.repo.root, ["README.md"])
+        self.assertEqual(result.findings, [])
+        sent = checker.call_args.args[0]
+        self.assertEqual(sent, [{"id": 1, "diagram": VALID_FLOWCHART}])
+        self.assertNotIn("README.md", json.dumps(sent))
+
+    def test_syntax_error_maps_to_document_line_and_column(self) -> None:
+        self.write_diagram("flowchart TD\n    A -->\n")
+        response = json.dumps(
+            {"results": [{"id": 1, "ok": False, "error_kind": "SYNTAX", "line": 2, "column": 10}]}
+        ).encode()
+        with mock.patch.object(mermaid_check, "invoke_checker", return_value=response):
+            result = vd.check_mermaid(self.repo.root, ["README.md"])
+        self.assertEqual(len(result.findings), 1)
+        finding = result.findings[0]
+        self.assertEqual(finding.line, 5)
+        self.assertIn("invalid Mermaid syntax at column 10", finding.message)
+        self.assertNotIn("A -->", finding.format())
+
+    def test_empty_diagram_is_a_content_error(self) -> None:
+        self.write_diagram("\n")
+        with mock.patch.object(mermaid_check, "invoke_checker", side_effect=AssertionError("empty diagrams stay local")):
+            result = vd.check_mermaid(self.repo.root, ["README.md"])
+        self.assertEqual(result.findings[0].message, "empty Mermaid diagram")
+        self.assertEqual(result.findings[0].line, 3)
+
+    def test_accented_content_is_preserved_for_the_checker(self) -> None:
+        content = 'flowchart TD\n    A["Visión"] --> B["Año"]\n'
+        self.write_diagram(content)
+        response = json.dumps({"results": [{"id": 1, "ok": True}]}).encode()
+        with mock.patch.object(mermaid_check, "invoke_checker", return_value=response) as checker:
+            result = vd.check_mermaid(self.repo.root, ["README.md"])
+        self.assertEqual(result.findings, [])
+        self.assertEqual(checker.call_args.args[0][0]["diagram"], content)
+
+    def test_multiple_diagrams_are_sent_together(self) -> None:
+        self.repo.write("README.md", mermaid_fence(VALID_FLOWCHART) + "\n" + mermaid_fence(VALID_ER))
+        response = json.dumps({"results": [{"id": 1, "ok": True}, {"id": 2, "ok": True}]}).encode()
+        with mock.patch.object(mermaid_check, "invoke_checker", return_value=response) as checker:
+            result = vd.check_mermaid(self.repo.root, ["README.md"])
+        self.assertEqual(result.findings, [])
+        self.assertEqual(len(checker.call_args.args[0]), 2)
+
+    def test_sensitive_diagram_text_is_not_published(self) -> None:
+        token = fake_github_token()
+        self.write_diagram(f"flowchart TD\n    A[{token}] -->\n")
+        response = json.dumps(
+            {"results": [{"id": 1, "ok": False, "error_kind": "SYNTAX", "line": 2, "column": 6}]}
+        ).encode()
+        with mock.patch.object(mermaid_check, "invoke_checker", return_value=response):
+            result = vd.check_mermaid(self.repo.root, ["README.md"])
+        rendered = "\n".join(item.format() + item.annotation() for item in result.findings)
+        self.assertNotIn(token, rendered)
+        self.assertIn("invalid Mermaid syntax", rendered)
+
+    def test_missing_node_is_an_infrastructure_error(self) -> None:
+        self.write_diagram(VALID_FLOWCHART)
+        with mock.patch.object(mermaid_check.shutil, "which", return_value=None):
+            with self.assertRaises(vd.SetupError) as raised:
+                vd.check_mermaid(self.repo.root, ["README.md"])
+        self.assertIn("Node.js executable not found", str(raised.exception))
+
+    def test_missing_dependencies_are_an_infrastructure_error(self) -> None:
+        self.write_diagram(VALID_FLOWCHART)
+        with mock.patch.object(mermaid_check.shutil, "which", return_value="/usr/bin/node"):
+            with mock.patch.object(mermaid_check.Path, "is_file", return_value=True):
+                with mock.patch.object(mermaid_check.Path, "exists", return_value=False):
+                    with self.assertRaises(vd.SetupError) as raised:
+                        vd.check_mermaid(self.repo.root, ["README.md"])
+        self.assertIn("dependencies are not installed", str(raised.exception))
+
+    def test_timeout_is_an_infrastructure_error(self) -> None:
+        self.write_diagram(VALID_FLOWCHART)
+        with mock.patch.object(mermaid_check.shutil, "which", return_value="/usr/bin/node"):
+            with mock.patch.object(mermaid_check, "CHECKER_PATH", REPO_ROOT / "tools" / "mermaid-check" / "check.mjs"):
+                with mock.patch.object(
+                    mermaid_check.subprocess,
+                    "run",
+                    side_effect=subprocess.TimeoutExpired(cmd=["node"], timeout=1),
+                ):
+                    with mock.patch.object(Path, "exists", return_value=True):
+                        with self.assertRaises(vd.SetupError) as raised:
+                            mermaid_check.invoke_checker([{"id": 1, "diagram": VALID_FLOWCHART}])
+        self.assertIn("timed out", str(raised.exception))
+
+
+@unittest.skipUnless(GIT_AVAILABLE, "git required")
+class MermaidCliTests(GitRepoTestCase):
+    def test_default_command_keeps_existing_checks(self) -> None:
+        self.git_repo()
+        with mock.patch.object(vd, "check_mermaid", side_effect=AssertionError("default run must stay Node-free")):
+            code, output = self.run_main()
+        self.assertEqual(code, vd.EXIT_OK, output)
+        self.assertNotIn("mermaid", output)
+        self.assertEqual(vd.ALL_CHECKS, ("links", "svg", "csv", "privacy"))
+
+    def test_mermaid_check_reports_syntax_errors(self) -> None:
+        self.git_repo()
+        self.repo.write("README.md", "# Demo\n\n" + mermaid_fence("flowchart TD\n    A -->\n"))
+        response = json.dumps(
+            {"results": [{"id": 1, "ok": False, "error_kind": "SYNTAX", "line": 2, "column": 10}]}
+        ).encode()
+        with mock.patch.object(mermaid_check, "invoke_checker", return_value=response):
+            code, output = self.run_main("--check", "mermaid")
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assertIn("README.md:5: [mermaid] invalid Mermaid syntax at column 10", output)
+        self.assertNotIn("A -->", output)
+
+    def test_mermaid_annotations_are_emitted_in_github_actions(self) -> None:
+        self.git_repo()
+        token = fake_github_token()
+        self.repo.write("README.md", "# Demo\n\n" + mermaid_fence(f"flowchart TD\n    A[{token}] -->\n"))
+        response = json.dumps(
+            {"results": [{"id": 1, "ok": False, "error_kind": "SYNTAX", "line": 2, "column": 6}]}
+        ).encode()
+        with mock.patch.object(mermaid_check, "invoke_checker", return_value=response):
+            code, output = self.run_main("--check", "mermaid", github_actions=True)
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assertNotIn(token, output)
+        self.assertTrue(any(line.startswith("::error file=README.md,line=5,title=mermaid::") for line in output.splitlines()))
+
+    def test_missing_node_exits_two(self) -> None:
+        self.git_repo()
+        self.repo.write("README.md", "# Demo\n\n" + mermaid_fence(VALID_FLOWCHART))
+        with mock.patch.object(mermaid_check.shutil, "which", return_value=None):
+            code, output = self.run_main("--check", "mermaid")
+        self.assertEqual(code, vd.EXIT_SETUP_ERROR)
+        self.assertIn("Node.js executable not found", output)
+
+
+@unittest.skipUnless(MERMAID_READY or MERMAID_INTEGRATION_REQUIRED, "Node.js and Mermaid checker dependencies required")
+class MermaidIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if MERMAID_INTEGRATION_REQUIRED and not MERMAID_READY:
+            raise AssertionError("Node.js and Mermaid checker dependencies are required")
+
+    def test_readme_diagrams_parse(self) -> None:
+        inventory = vd.list_tracked_files(REPO_ROOT)
+        result = vd.check_mermaid(REPO_ROOT, inventory.files)
+        self.assertEqual(result.findings, [], [item.format() for item in result.findings])
+        diagrams = []
+        parser = vd.make_markdown_parser()
+        markdown_files = vd.files_with_suffix(inventory.files, vd.MARKDOWN_SUFFIXES)
+        for path in markdown_files:
+            document = vd.parse_markdown(path, vd.read_text(REPO_ROOT, path), parser)
+            diagrams.extend(mermaid_check.extract_diagrams(document, start_id=len(diagrams) + 1))
+        self.assertTrue(diagrams, "expected real Mermaid diagrams in tracked Markdown")
+        kinds = {item.content.strip().splitlines()[0].split()[0] for item in diagrams if item.content.strip()}
+        self.assertTrue({"flowchart", "sequenceDiagram", "erDiagram"} <= kinds)
+        self.assertEqual(result.files_checked, len(markdown_files))
+        self.assertIn(f"{len(diagrams)} Mermaid diagrams", result.details)
+        self.assertIn(f"{len(markdown_files)} Markdown files", result.details)
+
+    def test_invalid_copied_diagram_exits_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            (root / "README.md").write_text("# Demo\n\n" + mermaid_fence("flowchart TD\n    A -->\n"), encoding="utf-8")
+            subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = vd.main(["--root", str(root), "--check", "mermaid"])
+            output = out.getvalue() + err.getvalue()
+        self.assertEqual(code, vd.EXIT_FINDINGS, output)
+        self.assertIn("[mermaid] invalid Mermaid syntax", output)
+        self.assertNotIn("A -->", output)
+
+    def test_additional_valid_diagram_does_not_fail_the_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            content = (
+                mermaid_fence(VALID_FLOWCHART)
+                + mermaid_fence(VALID_SEQUENCE)
+                + mermaid_fence(VALID_ER)
+                + mermaid_fence('flowchart TD\n    Extra["Nuevo"] --> Done["Listo"]\n')
+            )
+            (root / "README.md").write_text("# Demo\n\n" + content, encoding="utf-8")
+            subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+            inventory = vd.list_tracked_files(root)
+            result = vd.check_mermaid(root, inventory.files)
+        self.assertEqual(result.findings, [], [item.format() for item in result.findings])
+        self.assertIn("4 Mermaid diagrams", result.details)
+
+
+def git_only_path(directory: Path) -> str:
+    git = shutil.which("git")
+    if git is None:
+        raise unittest.SkipTest("git required")
+    bindir = directory / "bin"
+    bindir.mkdir()
+    os.symlink(git, bindir / "git")
+    return str(bindir)
+
+
+def run_validator_cli(
+    *args: str,
+    root: Path | None = None,
+    script: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    command = [sys.executable, str(script or (REPO_ROOT / "scripts" / "validate_docs.py"))]
+    if root is not None:
+        command.extend(["--root", str(root)])
+    command.extend(args)
+    return subprocess.run(command, capture_output=True, text=True, env=env, check=False)
+
+
+def assert_safe_cli_output(test: unittest.TestCase, completed: subprocess.CompletedProcess[str], *forbidden: str) -> str:
+    output = completed.stdout + completed.stderr
+    test.assertNotIn("Traceback", output)
+    test.assertNotIn(str(REPO_ROOT), output)
+    for value in forbidden:
+        test.assertNotIn(value, output)
+    return output
+
+
+@unittest.skipUnless(GIT_AVAILABLE, "git required")
+class MermaidSubprocessCliTests(unittest.TestCase):
+    def fixture_repo(self, content: str) -> tempfile.TemporaryDirectory[str]:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        (root / "README.md").write_text(content, encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        return tmp
+
+    def test_default_cli_succeeds_without_node(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["PATH"] = git_only_path(Path(tmp))
+            env.pop("GITHUB_ACTIONS", None)
+            completed = run_validator_cli(env=env)
+        output = assert_safe_cli_output(self, completed)
+        self.assertEqual(completed.returncode, vd.EXIT_OK, output)
+        self.assertIn("Result: PASS", output)
+        self.assertNotIn("mermaid", output)
+
+    def test_missing_node_cli_exits_two_without_traceback(self) -> None:
+        with self.fixture_repo("# Demo\n\n" + mermaid_fence(VALID_FLOWCHART)) as tmp:
+            with tempfile.TemporaryDirectory() as bindir:
+                env = os.environ.copy()
+                env["PATH"] = git_only_path(Path(bindir))
+                completed = run_validator_cli("--check", "mermaid", root=Path(tmp), env=env)
+        output = assert_safe_cli_output(self, completed, tmp)
+        self.assertEqual(completed.returncode, vd.EXIT_SETUP_ERROR, output)
+        self.assertIn("Node.js executable not found", completed.stderr)
+        self.assertEqual(completed.stdout, "")
+
+    def test_missing_dependencies_cli_exits_two_without_traceback(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node.js required to exercise missing Mermaid dependencies")
+        installed = REPO_ROOT / "tools" / "mermaid-check" / "node_modules" / "mermaid"
+        installed_before = installed.exists()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            scripts = base / "scripts"
+            checker = base / "tools" / "mermaid-check"
+            scripts.mkdir(parents=True)
+            checker.mkdir(parents=True)
+            for name in ("validate_docs.py", "mermaid_check.py", "validator_errors.py"):
+                source = REPO_ROOT / "scripts" / name
+                if source.exists():
+                    shutil.copy(source, scripts / name)
+            shutil.copy(REPO_ROOT / "tools" / "mermaid-check" / "check.mjs", checker / "check.mjs")
+            repo = base / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            (repo / "README.md").write_text("# Demo\n\n" + mermaid_fence(VALID_FLOWCHART), encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            env = os.environ.copy()
+            env["PATH"] = str(Path(node).resolve().parent) + os.pathsep + env.get("PATH", "")
+            completed = run_validator_cli(
+                "--check",
+                "mermaid",
+                root=repo,
+                script=scripts / "validate_docs.py",
+                env=env,
+            )
+        output = assert_safe_cli_output(self, completed, tmp, VALID_FLOWCHART.strip())
+        self.assertEqual(completed.returncode, vd.EXIT_SETUP_ERROR, output)
+        self.assertIn("dependencies are not installed", completed.stderr)
+        self.assertEqual(installed.exists(), installed_before)
+
+
+@unittest.skipUnless(GIT_AVAILABLE, "git required")
+@unittest.skipUnless(MERMAID_READY or MERMAID_INTEGRATION_REQUIRED, "Node.js and Mermaid checker dependencies required")
+class MermaidSubprocessIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if MERMAID_INTEGRATION_REQUIRED and not MERMAID_READY:
+            raise AssertionError("Node.js and Mermaid checker dependencies are required")
+
+    def fixture_repo(self, content: str) -> tempfile.TemporaryDirectory[str]:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        (root / "README.md").write_text(content, encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        return tmp
+
+    def test_valid_diagram_cli_exits_zero(self) -> None:
+        with self.fixture_repo("# Demo\n\n" + mermaid_fence(VALID_FLOWCHART)) as tmp:
+            completed = run_validator_cli("--check", "mermaid", root=Path(tmp))
+        output = assert_safe_cli_output(self, completed, tmp)
+        self.assertEqual(completed.returncode, vd.EXIT_OK, output)
+        self.assertIn("1 Mermaid diagrams", output)
+
+    def test_invalid_diagram_cli_exits_one(self) -> None:
+        with self.fixture_repo("# Demo\n\n" + mermaid_fence("flowchart TD\n    A -->\n")) as tmp:
+            completed = run_validator_cli("--check", "mermaid", root=Path(tmp))
+        output = assert_safe_cli_output(self, completed, tmp, "A -->")
+        self.assertEqual(completed.returncode, vd.EXIT_FINDINGS, output)
+        self.assertIn("[mermaid] invalid Mermaid syntax", output)
+
+    def test_github_actions_cli_annotations_stay_safe(self) -> None:
+        token = fake_github_token()
+        with self.fixture_repo("# Demo\n\n" + mermaid_fence(f"flowchart TD\n    A[{token}] -->\n")) as tmp:
+            env = os.environ.copy()
+            env["GITHUB_ACTIONS"] = "true"
+            completed = run_validator_cli("--check", "mermaid", root=Path(tmp), env=env)
+        output = assert_safe_cli_output(self, completed, tmp, token, "A[")
+        self.assertEqual(completed.returncode, vd.EXIT_FINDINGS, output)
+        self.assertTrue(any(line.startswith("::error file=README.md,") and "title=mermaid::" in line for line in output.splitlines()))
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ Checks (all blocking):
 * svg      Tracked SVG files are well-formed and free of active content.
 * csv      Example CSV files match their documented contract.
 * privacy  High-confidence detection of secrets and data files.
+* mermaid  Mermaid fence syntax, requested explicitly with --check mermaid.
 
 Only regular files tracked by Git are inspected. Tracked symbolic links are
 always rejected (reported as "files" findings) and never followed. No network
@@ -48,16 +49,14 @@ except ModuleNotFoundError:
     )
     raise SystemExit(2)
 
+from validator_errors import SetupError
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
 EXIT_SETUP_ERROR = 2
 
 ALL_CHECKS = ("links", "svg", "csv", "privacy")
-
-
-class SetupError(Exception):
-    """Raised when the validator cannot run (not a findings problem)."""
+SELECTABLE_CHECKS = (*ALL_CHECKS, "mermaid")
 
 
 @dataclass(frozen=True)
@@ -850,11 +849,18 @@ def secret_kinds_in_line(line: str, check_env_values: bool = False) -> list[str]
 # ---------------------------------------------------------------------------
 
 
+def check_mermaid(root: Path, files: Sequence[str]) -> CheckResult:
+    from mermaid_check import check_mermaid as run_mermaid_check
+
+    return run_mermaid_check(root, files)
+
+
 CHECKS = {
     "links": check_links,
     "svg": check_svgs,
     "csv": check_csv,
     "privacy": check_privacy,
+    "mermaid": check_mermaid,
 }
 
 
@@ -890,7 +896,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--check",
         action="append",
-        choices=ALL_CHECKS,
+        choices=SELECTABLE_CHECKS,
         help="run only the given check; may be repeated (default: all checks)",
     )
     return parser.parse_args(argv)
@@ -902,11 +908,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     root = args.root.resolve()
     try:
         inventory = list_tracked_files(root)
+        results = [inventory_result(inventory), *run_checks(root, inventory.files, selected)]
     except SetupError as exc:
         print(f"error: {sanitize_diagnostic(str(exc))}", file=sys.stderr)
         return EXIT_SETUP_ERROR
 
-    results = [inventory_result(inventory), *run_checks(root, inventory.files, selected)]
     report(results)
     return EXIT_OK if all(result.passed for result in results) else EXIT_FINDINGS
 

@@ -1,0 +1,15 @@
+{
+  "name": "mermaid-check",
+  "private": true,
+  "type": "module",
+  "description": "Isolated Mermaid syntax checker for documentation CI.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "mermaid": "13.0.0"
+  }
+}
