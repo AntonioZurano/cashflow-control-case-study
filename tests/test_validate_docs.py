@@ -1028,6 +1028,8 @@ class MermaidSubprocessCliTests(unittest.TestCase):
         node = shutil.which("node")
         if node is None:
             self.skipTest("Node.js required to exercise missing Mermaid dependencies")
+        installed = REPO_ROOT / "tools" / "mermaid-check" / "node_modules" / "mermaid"
+        installed_before = installed.exists()
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             scripts = base / "scripts"
@@ -1056,7 +1058,7 @@ class MermaidSubprocessCliTests(unittest.TestCase):
         output = assert_safe_cli_output(self, completed, tmp, VALID_FLOWCHART.strip())
         self.assertEqual(completed.returncode, vd.EXIT_SETUP_ERROR, output)
         self.assertIn("dependencies are not installed", completed.stderr)
-        self.assertTrue((REPO_ROOT / "tools" / "mermaid-check" / "node_modules" / "mermaid").exists())
+        self.assertEqual(installed.exists(), installed_before)
 
 
 @unittest.skipUnless(GIT_AVAILABLE, "git required")
