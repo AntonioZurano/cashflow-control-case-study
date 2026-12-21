@@ -96,6 +96,16 @@ jobs:
         working-directory: tools/mermaid-check
         run: node --test
 
+      - name: Mermaid Python integration tests
+        env:
+          MERMAID_INTEGRATION: "1"
+        run: >
+          python -m unittest
+          tests.test_validate_docs.MermaidIntegrationTests
+          tests.test_validate_docs.MermaidSubprocessCliTests
+          tests.test_validate_docs.MermaidSubprocessIntegrationTests
+          -v
+
       - name: Mermaid diagram syntax
         run: python scripts/validate_docs.py --check mermaid
 
