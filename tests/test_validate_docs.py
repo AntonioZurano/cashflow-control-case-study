@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -366,23 +367,31 @@ class PrivacyTests(FixtureTestCase):
         self.assertEqual(result.findings, [], [item.format() for item in result.findings])
 
 
-@unittest.skipUnless(subprocess.run(["git", "--version"], capture_output=True).returncode == 0, "git required")
-class CliTests(FixtureTestCase):
+GIT_AVAILABLE = subprocess.run(["git", "--version"], capture_output=True).returncode == 0
+
+
+class GitRepoTestCase(FixtureTestCase):
     def git_repo(self) -> None:
         subprocess.run(["git", "init", "-q", str(self.repo.root)], check=True)
         self.repo.write("README.md", "# Demo\n\n[CSV](assets/examples/card-import-demo.csv)\n")
         self.repo.write("assets/examples/card-import-demo.csv", VALID_CSV)
         self.repo.write("assets/shot.svg", VALID_SVG)
 
-    def run_main(self, *args: str) -> tuple[int, str]:
-        subprocess.run(["git", "-C", str(self.repo.root), "add", "-A"], check=True)
+    def run_main(self, *args: str, github_actions: bool = False, stage: bool = True) -> tuple[int, str]:
+        if stage:
+            subprocess.run(["git", "-C", str(self.repo.root), "add", "-A"], check=True)
         out, err = io.StringIO(), io.StringIO()
         env = {key: value for key, value in os.environ.items() if key != "GITHUB_ACTIONS"}
+        if github_actions:
+            env["GITHUB_ACTIONS"] = "true"
         with mock.patch.dict(os.environ, env, clear=True):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = vd.main(["--root", str(self.repo.root), *args])
         return code, out.getvalue() + err.getvalue()
 
+
+@unittest.skipUnless(GIT_AVAILABLE, "git required")
+class CliTests(GitRepoTestCase):
     def test_valid_repository_exits_zero(self) -> None:
         self.git_repo()
         code, output = self.run_main()
@@ -418,6 +427,215 @@ class CliTests(FixtureTestCase):
             code = vd.main(["--root", str(self.repo.root)])
         self.assertEqual(code, vd.EXIT_SETUP_ERROR)
         self.assertIn("cannot list tracked files", err.getvalue())
+
+
+ANNOTATION = re.compile(r"^::error file=(?P<file>[^,:]*)(?:,line=\d+)?,title=(?P<title>[^,:]*)::(?P<message>.*)$")
+
+
+class DiagnosticRedactionTests(FixtureTestCase):
+    """Diagnostics of every check must never echo sensitive values."""
+
+    def assert_redacted(self, result: vd.CheckResult, *values: str) -> str:
+        self.assertTrue(result.findings, "expected the problem to still be detected")
+        rendered = "\n".join(
+            [item.format() for item in result.findings] + [item.annotation() for item in result.findings]
+        )
+        for value in values:
+            self.assertEqual(rendered.count(value), 0, "sensitive value leaked into diagnostics")
+        return rendered
+
+    def test_broken_link_with_token_in_path(self) -> None:
+        token = fake_github_token()
+        self.repo.write("README.md", f"[x](docs/{token}.md)\n")
+        rendered = self.assert_redacted(self.links(), token)
+        self.assertIn("README.md:1: [links] link target not found", rendered)
+
+    def test_broken_link_query_parameters_are_omitted(self) -> None:
+        secret = fake_secret_value()
+        self.repo.write("README.md", f"[x](docs/missing.md?api_key={secret}&mode=raw)\n")
+        rendered = self.assert_redacted(self.links(), secret, "api_key")
+        self.assertIn("docs/missing.md", rendered)
+        self.assertIn("query omitted", rendered)
+
+    def test_missing_image_with_credentials(self) -> None:
+        key = fake_aws_key()
+        self.repo.write("docs/a.md", f"![shot](../assets/{key}.png)\n")
+        rendered = self.assert_redacted(self.links(), key)
+        self.assertIn("image target not found", rendered)
+
+    def test_missing_local_and_cross_document_anchor_with_token(self) -> None:
+        token, secret = fake_github_token(), fake_secret_value()
+        self.repo.write("README.md", f"# T\n\n[a](#{token}) [b](docs/a.md#token={secret})\n")
+        self.repo.write("docs/a.md", "# A\n")
+        result = self.links()
+        self.assertEqual(len(result.findings), 2)
+        rendered = self.assert_redacted(result, token, secret)
+        self.assertIn("anchor not found", rendered)
+        self.assertIn("in docs/a.md", rendered)
+
+    def test_link_outside_repository_with_token(self) -> None:
+        token = fake_github_token()
+        self.repo.write("docs/a.md", f"[x](../../{token}/notes.md)\n")
+        rendered = self.assert_redacted(self.links(), token)
+        self.assertIn("outside the repository", rendered)
+
+    def test_long_opaque_value_in_path_is_redacted(self) -> None:
+        opaque = "Q7w" + "E9r2T4y6U8i0O1p3A5s7D9f2G4h6J8k0"
+        self.repo.write("README.md", f"[x](exports/{opaque}/report.md)\n")
+        rendered = self.assert_redacted(self.links(), opaque)
+        self.assertIn("exports/", rendered)
+
+    def test_read_errors_do_not_expose_local_paths(self) -> None:
+        (self.repo.root / "a.svg").mkdir()
+        result = vd.check_svgs(self.repo.root, ["a.svg"])
+        rendered = self.assert_redacted(result, str(self.repo.root))
+        self.assertIn("a.svg: [svg] cannot read file", rendered)
+
+    def test_control_characters_cannot_forge_output_lines(self) -> None:
+        self.repo.write("README.md", "[x](missing%0A::error%20file=forged::fake%0D.md)\n")
+        result = self.links()
+        for line in "\n".join(item.format() for item in result.findings).splitlines():
+            self.assertFalse(line.startswith("::"), line)
+        for item in result.findings:
+            self.assertEqual(item.annotation().count("\n"), 0)
+            self.assertRegex(item.annotation(), ANNOTATION)
+
+    def test_annotation_escaping_follows_workflow_command_rules(self) -> None:
+        self.assertEqual(vd.escape_annotation_data("50% done\r\nnext"), "50%25 done%0D%0Anext")
+        self.assertEqual(vd.escape_annotation_property("docs/a,b:c.md"), "docs/a%2Cb%3Ac.md")
+        finding = vd.Finding("links", "docs/a,b:c.md", 3, "100% broken: x, y")
+        self.assertEqual(
+            finding.annotation(),
+            "::error file=docs/a%2Cb%3Ac.md,line=3,title=links::100%25 broken: x, y",
+        )
+
+    def test_useful_messages_are_preserved(self) -> None:
+        self.repo.write("README.md", "[x](docs/missing.md) [y](#nada)\n")
+        rendered = "\n".join(item.format() for item in self.links().findings)
+        self.assertIn("link target not found: docs/missing.md", rendered)
+        self.assertIn("anchor not found: #nada", rendered)
+
+
+@unittest.skipUnless(GIT_AVAILABLE, "git required")
+class RedactionCliTests(GitRepoTestCase):
+    def sensitive_repo(self) -> tuple[str, str]:
+        self.git_repo()
+        token, secret = fake_github_token(), fake_secret_value()
+        self.repo.write(
+            "docs/a.md",
+            f"[l](missing-{token}.md) ![i](img/{token}.png) [q](x.md?password={secret}) [f](#{token})\n",
+        )
+        return token, secret
+
+    def assert_safe_output(self, output: str, *values: str) -> None:
+        for value in values:
+            self.assertEqual(output.count(value), 0, "sensitive value leaked into CLI output")
+        annotations = [line for line in output.splitlines() if line.startswith("::")]
+        for line in annotations:
+            self.assertRegex(line, ANNOTATION)
+
+    def test_links_check_alone_redacts_plain_output(self) -> None:
+        token, secret = self.sensitive_repo()
+        code, output = self.run_main("--check", "links")
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assert_safe_output(output, token, secret)
+        self.assertEqual(output.count("docs/a.md:1: [links]"), 4)
+
+    def test_links_check_alone_redacts_github_annotations(self) -> None:
+        token, secret = self.sensitive_repo()
+        code, output = self.run_main("--check", "links", github_actions=True)
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assert_safe_output(output, token, secret)
+        self.assertEqual(sum(line.startswith("::error file=docs/a.md,line=1,title=links::") for line in output.splitlines()), 4)
+
+    def test_all_checks_redact_output(self) -> None:
+        token, secret = self.sensitive_repo()
+        code, output = self.run_main(github_actions=True)
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assert_safe_output(output, token, secret)
+        self.assertIn("[privacy] GitHub token detected", output)
+
+
+@unittest.skipUnless(hasattr(os, "symlink"), "symlinks required")
+@unittest.skipUnless(GIT_AVAILABLE, "git required")
+class SymlinkTests(GitRepoTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.outside = tempfile.TemporaryDirectory()
+        self.addCleanup(self.outside.cleanup)
+        self.outside_path = Path(self.outside.name)
+        self.git_repo()
+
+    def external_target(self) -> tuple[Path, str]:
+        token = fake_github_token()
+        target = self.outside_path / "external-notes.md"
+        target.write_text(f"{token}\n[x](missing.md)\n", encoding="utf-8")
+        return target, token
+
+    def link(self, name: str, target: str | Path) -> None:
+        path = self.repo.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, path)
+
+    def assert_rejected(self, output: str, name: str) -> None:
+        self.assertIn(f"{name}: [files] tracked symbolic link is not allowed", output)
+        self.assertNotIn(str(self.outside_path), output)
+
+    def test_regular_tracked_files_still_pass(self) -> None:
+        code, output = self.run_main()
+        self.assertEqual(code, vd.EXIT_OK, output)
+        self.assertIn("files    PASS", output)
+
+    def test_internal_symlink_is_rejected(self) -> None:
+        self.link("docs/alias.md", "../README.md")
+        code, output = self.run_main()
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assert_rejected(output, "docs/alias.md")
+
+    def test_external_symlink_is_rejected_without_reading_target(self) -> None:
+        target, token = self.external_target()
+        self.link("docs/external.md", target)
+        with mock.patch.object(vd, "read_tracked_bytes", wraps=vd.read_tracked_bytes) as reader:
+            code, output = self.run_main()
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assert_rejected(output, "docs/external.md")
+        self.assertNotIn(token, output)
+        self.assertNotIn("missing.md", output)
+        read_paths = [call.args[1] for call in reader.call_args_list]
+        self.assertNotIn("docs/external.md", read_paths)
+        self.assertIn("README.md", read_paths)
+
+    def test_broken_symlink_is_rejected(self) -> None:
+        self.link("assets/broken.svg", self.outside_path / "does-not-exist.svg")
+        code, output = self.run_main("--check", "svg")
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assert_rejected(output, "assets/broken.svg")
+
+    def test_rejection_applies_to_every_check_selection(self) -> None:
+        target, _ = self.external_target()
+        self.link("notes.md", target)
+        for check in vd.ALL_CHECKS:
+            code, output = self.run_main("--check", check)
+            self.assertEqual(code, vd.EXIT_FINDINGS, check)
+            self.assert_rejected(output, "notes.md")
+
+    def test_worktree_symlink_replacing_tracked_regular_file(self) -> None:
+        target, token = self.external_target()
+        subprocess.run(["git", "-C", str(self.repo.root), "add", "-A"], check=True)
+        readme = self.repo.root / "README.md"
+        readme.unlink()
+        os.symlink(target, readme)
+        code, output = self.run_main(stage=False)
+        self.assertEqual(code, vd.EXIT_FINDINGS)
+        self.assertIn("README.md: [files] tracked path is a symbolic link in the working tree", output)
+        self.assertNotIn(token, output)
+        self.assertNotIn(str(self.outside_path), output)
+
+    def test_reader_refuses_symlinks(self) -> None:
+        target, _ = self.external_target()
+        self.link("direct.md", target)
+        with self.assertRaises(OSError):
+            vd.read_tracked_bytes(self.repo.root, "direct.md")
 
 
 if __name__ == "__main__":

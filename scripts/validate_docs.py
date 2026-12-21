@@ -8,8 +8,10 @@ Checks (all blocking):
 * csv      Example CSV files match their documented contract.
 * privacy  High-confidence detection of secrets and data files.
 
-Only files tracked by Git are inspected. No network requests are made and no
-file is modified.
+Only regular files tracked by Git are inspected. Tracked symbolic links are
+always rejected (reported as "files" findings) and never followed. No network
+requests are made and no file is modified. Diagnostics on every channel are
+sanitized so that credential-like values are never echoed.
 
 Exit codes: 0 all checks passed, 1 validation errors, 2 usage or setup error.
 """
@@ -23,6 +25,7 @@ import io
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 import unicodedata
@@ -65,8 +68,17 @@ class Finding:
     message: str
 
     def format(self) -> str:
-        location = f"{self.path}:{self.line}" if self.line else self.path
-        return f"{location}: [{self.check}] {self.message}"
+        path = sanitize_diagnostic(self.path)
+        location = f"{path}:{self.line}" if self.line else path
+        return f"{location}: [{self.check}] {sanitize_diagnostic(self.message)}"
+
+    def annotation(self) -> str:
+        """Render as a GitHub Actions ::error workflow command."""
+        properties = f"file={escape_annotation_property(sanitize_diagnostic(self.path))}"
+        if self.line:
+            properties += f",line={self.line}"
+        properties += f",title={escape_annotation_property(self.check)}"
+        return f"::error {properties}::{escape_annotation_data(sanitize_diagnostic(self.message))}"
 
 
 @dataclass
@@ -82,15 +94,74 @@ class CheckResult:
 
 
 # ---------------------------------------------------------------------------
+# Diagnostic safety
+# ---------------------------------------------------------------------------
+
+
+REDACTED = "[REDACTED]"
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+OPAQUE_VALUE = re.compile(
+    r"(?<![A-Za-z0-9_+=])(?=[A-Za-z0-9_+=]*\d)(?=[A-Za-z0-9_+=]*[A-Za-z])"
+    r"[A-Za-z0-9_+=]{24,}(?![A-Za-z0-9_+=])"
+)
+
+
+def _mask_url_password(match: re.Match[str]) -> str:
+    start, end = match.start(1) - match.start(0), match.end(1) - match.start(0)
+    return match.group(0)[:start] + REDACTED + match.group(0)[end:]
+
+
+def redact_sensitive(text: str) -> str:
+    """Mask credential-like values: known token formats, URL passwords and long opaque strings."""
+    for _, pattern in SECRET_PATTERNS:
+        text = pattern.sub(REDACTED, text)
+    text = URL_CREDENTIALS.sub(_mask_url_password, text)
+    return OPAQUE_VALUE.sub(REDACTED, text)
+
+
+def sanitize_diagnostic(text: str) -> str:
+    """Make text safe for any diagnostic channel: no raw control characters, no secrets."""
+    escaped = CONTROL_CHARACTERS.sub(lambda match: match.group().encode("unicode_escape").decode("ascii"), text)
+    return redact_sensitive(escaped)
+
+
+def escape_annotation_data(text: str) -> str:
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_annotation_property(text: str) -> str:
+    return escape_annotation_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+def describe_read_error(exc: Exception) -> str:
+    """Describe a read failure without echoing absolute paths or file content."""
+    if isinstance(exc, UnicodeDecodeError):
+        return f"file is not valid UTF-8 (byte offset {exc.start})"
+    if isinstance(exc, OSError) and exc.strerror:
+        return f"cannot read file: {exc.strerror}"
+    return f"cannot read file: {type(exc).__name__}"
+
+
+# ---------------------------------------------------------------------------
 # File discovery
 # ---------------------------------------------------------------------------
 
 
-def list_tracked_files(root: Path) -> list[str]:
-    """Return repository-relative POSIX paths of tracked files present on disk."""
+GIT_SYMLINK_MODE = "120000"
+GIT_SUBMODULE_MODE = "160000"
+
+
+@dataclass
+class FileInventory:
+    files: list[str]
+    findings: list[Finding] = field(default_factory=list)
+
+
+def git_index_entries(root: Path) -> dict[str, str]:
+    """Return {path: mode} for every entry in the Git index."""
     try:
         completed = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z"],
+            ["git", "-C", str(root), "ls-files", "--stage", "-z"],
             check=True,
             capture_output=True,
         )
@@ -100,8 +171,73 @@ def list_tracked_files(root: Path) -> list[str]:
         stderr = exc.stderr.decode("utf-8", "replace").strip()
         raise SetupError(f"cannot list tracked files in {root}: {stderr}") from exc
 
-    paths = completed.stdout.decode("utf-8").split("\0")
-    return sorted(path for path in paths if path and (root / path).is_file())
+    entries: dict[str, str] = {}
+    for record in completed.stdout.decode("utf-8").split("\0"):
+        metadata, _, path = record.partition("\t")
+        if path:
+            entries[path] = metadata.split(" ", 1)[0]
+    return entries
+
+
+def worktree_problem(root: Path, real_root: Path, path: str) -> str | None:
+    """Return why a tracked path must not be read, or None if it is a safe regular file.
+
+    Uses lstat and realpath only, so symbolic link targets are never opened.
+    """
+    full_path = root / path
+    try:
+        info = os.lstat(full_path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    if stat.S_ISLNK(info.st_mode):
+        return "tracked path is a symbolic link in the working tree (target not inspected)"
+    if not stat.S_ISREG(info.st_mode):
+        return "tracked path is not a regular file"
+    if Path(os.path.realpath(full_path)) != real_root / path:
+        return "tracked path is reached through a symbolic link directory (target not inspected)"
+    return None
+
+
+def list_tracked_files(root: Path) -> FileInventory:
+    """Classify tracked paths into safe regular files and rejected entries.
+
+    Tracked symbolic links are rejected by policy, whether they point inside or
+    outside the repository or are broken. Paths missing from the working tree
+    are skipped.
+    """
+    real_root = Path(os.path.realpath(root))
+    inventory = FileInventory(files=[])
+    for path, mode in sorted(git_index_entries(root).items()):
+        if mode == GIT_SUBMODULE_MODE:
+            continue
+        if mode == GIT_SYMLINK_MODE:
+            inventory.findings.append(
+                Finding("files", path, None, "tracked symbolic link is not allowed (target not inspected)")
+            )
+            continue
+        problem = worktree_problem(root, real_root, path)
+        if problem:
+            inventory.findings.append(Finding("files", path, None, problem))
+        elif (root / path).exists():
+            inventory.files.append(path)
+    return inventory
+
+
+def inventory_result(inventory: FileInventory) -> CheckResult:
+    return CheckResult(
+        name="files",
+        files_checked=len(inventory.files),
+        details=f"{len(inventory.files)} regular tracked files, {len(inventory.findings)} rejected",
+        findings=list(inventory.findings),
+    )
+
+
+def read_tracked_bytes(root: Path, path: str) -> bytes:
+    """Read a tracked file, refusing to follow a symbolic link at the final path component."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    descriptor = os.open(root / path, flags)
+    with os.fdopen(descriptor, "rb") as handle:
+        return handle.read()
 
 
 def files_with_suffix(files: Iterable[str], suffixes: set[str]) -> list[str]:
@@ -119,7 +255,7 @@ def tracked_directories(files: Iterable[str]) -> set[str]:
 
 
 def read_text(root: Path, path: str) -> str:
-    return (root / path).read_text(encoding="utf-8")
+    return read_tracked_bytes(root, path).decode("utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -321,7 +457,7 @@ def check_links(root: Path, files: Sequence[str]) -> CheckResult:
         try:
             documents[path] = parse_markdown(path, read_text(root, path), parser)
         except (OSError, UnicodeDecodeError) as exc:
-            result.findings.append(Finding("links", path, None, f"cannot read file: {exc}"))
+            result.findings.append(Finding("links", path, None, describe_read_error(exc)))
 
     context = _LinkContext(set(files), tracked_directories(files), documents)
     internal = external = 0
@@ -373,16 +509,31 @@ def _check_reference(
         else:
             joined = posixpath.join(posixpath.dirname(document.path), raw_path)
         destination = posixpath.normpath(joined) if joined else "."
+        shown = describe_link_path(raw_path, bool(parts.query))
         if destination == ".." or destination.startswith("../"):
-            return finding(f"{reference.kind} target points outside the repository: {target}"), False
+            return finding(f"{reference.kind} target points outside the repository: {shown}"), False
         if destination not in context.files and destination not in context.directories:
-            return finding(f"{reference.kind} target not found: {target}"), False
+            return finding(f"{reference.kind} target not found: {shown}"), False
 
     if fragment and destination in context.documents:
         if fragment not in context.documents[destination].anchors:
-            return finding(f"anchor not found: #{fragment} in {destination}"), False
+            return finding(f"anchor not found: {describe_fragment(fragment)} in {destination}"), False
 
     return None, False
+
+
+SAFE_FRAGMENT = re.compile(r"^[\w.-]{1,100}$")
+
+
+def describe_link_path(path: str, has_query: bool) -> str:
+    """Show a link path for diagnostics, omitting query strings and parameter-like segments."""
+    segments = ["[omitted]" if "=" in segment or "@" in segment else segment for segment in path.split("/")]
+    shown = "/".join(segments)
+    return f"{shown} (query omitted)" if has_query else shown
+
+
+def describe_fragment(fragment: str) -> str:
+    return f"#{fragment}" if SAFE_FRAGMENT.match(fragment) else "#[fragment omitted]"
 
 
 # ---------------------------------------------------------------------------
@@ -424,9 +575,9 @@ def validate_svg(root: Path, path: str) -> list[Finding]:
         return Finding("svg", path, line, message)
 
     try:
-        raw = (root / path).read_bytes()
+        raw = read_tracked_bytes(root, path)
     except OSError as exc:
-        return [finding(f"cannot read file: {exc}")]
+        return [finding(describe_read_error(exc))]
 
     if UNSAFE_XML_DECLARATION.search(raw):
         return [finding("DOCTYPE or ENTITY declarations are not allowed")]
@@ -532,9 +683,9 @@ def validate_csv(root: Path, contract: CsvContract) -> list[Finding]:
         return Finding("csv", contract.path, line, message)
 
     try:
-        raw = (root / contract.path).read_bytes()
+        raw = read_tracked_bytes(root, contract.path)
     except OSError as exc:
-        return [finding(f"cannot read file: {exc}")]
+        return [finding(describe_read_error(exc))]
 
     if raw.startswith(codecs.BOM_UTF8):
         return [finding("file must be UTF-8 without BOM")]
@@ -663,9 +814,9 @@ def scan_file_privacy(root: Path, path: str) -> list[Finding]:
         findings.append(finding(kind))
 
     try:
-        raw = (root / path).read_bytes()
+        raw = read_tracked_bytes(root, path)
     except OSError as exc:
-        return [*findings, Finding("privacy", path, None, f"cannot read file: {exc}")]
+        return [*findings, Finding("privacy", path, None, describe_read_error(exc))]
 
     if raw.startswith(SQLITE_MAGIC):
         return [*findings, finding("SQLite database content")]
@@ -718,8 +869,7 @@ def report(results: Sequence[CheckResult], stream: TextIO | None = None) -> None
         for item in result.findings:
             print(item.format(), file=stream)
             if annotate:
-                line = f",line={item.line}" if item.line else ""
-                print(f"::error file={item.path}{line},title={item.check}::{item.message}", file=stream)
+                print(item.annotation(), file=stream)
 
     total = sum(len(result.findings) for result in results)
     print("\nDocumentation validation summary", file=stream)
@@ -751,12 +901,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     selected = args.check or list(ALL_CHECKS)
     root = args.root.resolve()
     try:
-        files = list_tracked_files(root)
+        inventory = list_tracked_files(root)
     except SetupError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {sanitize_diagnostic(str(exc))}", file=sys.stderr)
         return EXIT_SETUP_ERROR
 
-    results = run_checks(root, files, selected)
+    results = [inventory_result(inventory), *run_checks(root, inventory.files, selected)]
     report(results)
     return EXIT_OK if all(result.passed for result in results) else EXIT_FINDINGS
 
