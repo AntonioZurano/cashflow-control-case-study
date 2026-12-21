@@ -1,0 +1,92 @@
+name: "Documentation CI"
+
+on:
+  push:
+    branches: [ "main", "development" ]
+  pull_request:
+    branches: [ "main", "development" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  validate-docs:
+    name: Validate documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned dependencies
+        id: deps
+        run: python -m pip install --require-hashes --no-deps -r requirements-docs.txt
+
+      # Each check runs even if a previous one failed, so a single run reports
+      # every problem; any failing step still fails the job.
+      - name: Validator unit tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python -m unittest discover -s tests -v
+
+      - name: Links and anchors
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python scripts/validate_docs.py --check links
+
+      - name: SVG files
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python scripts/validate_docs.py --check svg
+
+      - name: CSV examples
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python scripts/validate_docs.py --check csv
+
+      - name: Privacy and secrets
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python scripts/validate_docs.py --check privacy
+
+  actionlint:
+    name: Lint GitHub Actions workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download and verify actionlint
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" actionlint
+
+      - name: Run actionlint
+        run: |
+          "${RUNNER_TEMP}/actionlint" -version
+          "${RUNNER_TEMP}/actionlint" -color
