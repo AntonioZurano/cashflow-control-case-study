@@ -49,6 +49,7 @@ except ModuleNotFoundError:
     )
     raise SystemExit(2)
 
+from validator_errors import SetupError
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -56,10 +57,6 @@ EXIT_SETUP_ERROR = 2
 
 ALL_CHECKS = ("links", "svg", "csv", "privacy")
 SELECTABLE_CHECKS = (*ALL_CHECKS, "mermaid")
-
-
-class SetupError(Exception):
-    """Raised when the validator cannot run (not a findings problem)."""
 
 
 @dataclass(frozen=True)

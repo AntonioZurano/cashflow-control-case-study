@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import validate_docs as vd
+from validator_errors import SetupError
 
 CHECKER_PATH = Path(__file__).resolve().parent.parent / "tools" / "mermaid-check" / "check.mjs"
 TIMEOUT_SECONDS = 30
@@ -85,40 +86,41 @@ def safe_message(error_kind: str, column: int | None) -> str:
 
 def _require_positive_int(value: Any, label: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-        raise vd.SetupError(f"mermaid checker returned an invalid {label}")
+        raise SetupError(f"mermaid checker returned an invalid {label}")
     return value
 
 
 def parse_checker_response(raw: bytes, expected_ids: Sequence[int]) -> dict[int, dict[str, Any]]:
     if len(raw) > MAX_OUTPUT_BYTES:
-        raise vd.SetupError("mermaid checker output exceeds size limit")
+        raise SetupError("mermaid checker output exceeds size limit")
     try:
         payload = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise vd.SetupError("mermaid checker returned invalid JSON") from exc
+        raise SetupError("mermaid checker returned invalid JSON") from exc
     if not isinstance(payload, dict) or set(payload) != {"results"} or not isinstance(payload["results"], list):
-        raise vd.SetupError("mermaid checker returned an invalid result object")
+        raise SetupError("mermaid checker returned an invalid result object")
 
     expected = list(expected_ids)
     seen: dict[int, dict[str, Any]] = {}
     for item in payload["results"]:
         if not isinstance(item, dict):
-            raise vd.SetupError("mermaid checker returned an invalid result object")
+            raise SetupError("mermaid checker returned an invalid result object")
         identifier = _require_positive_int(item.get("id"), "diagram identifier")
         if identifier in seen:
-            raise vd.SetupError("mermaid checker returned duplicate diagram identifiers")
+            raise SetupError("mermaid checker returned duplicate diagram identifiers")
         if identifier not in expected:
-            raise vd.SetupError("mermaid checker returned an unknown diagram identifier")
+            raise SetupError("mermaid checker returned an unknown diagram identifier")
         ok = item.get("ok")
         if not isinstance(ok, bool):
-            raise vd.SetupError("mermaid checker returned an invalid result object")
+            raise SetupError("mermaid checker returned an invalid result object")
         if ok:
             if set(item) != {"id", "ok"}:
-                raise vd.SetupError("mermaid checker returned an invalid result object")
+                raise SetupError("mermaid checker returned an invalid result object")
         else:
             allowed = {"id", "ok", "error_kind", "line", "column"}
-            if set(item) - allowed or item.get("error_kind") not in ALLOWED_ERROR_KINDS:
-                raise vd.SetupError("mermaid checker returned an invalid result object")
+            kind = item.get("error_kind")
+            if set(item) - allowed or not isinstance(kind, str) or kind not in ALLOWED_ERROR_KINDS:
+                raise SetupError("mermaid checker returned an invalid result object")
             if "line" in item:
                 _require_positive_int(item["line"], "line")
             if "column" in item:
@@ -127,22 +129,22 @@ def parse_checker_response(raw: bytes, expected_ids: Sequence[int]) -> dict[int,
 
     missing = [identifier for identifier in expected if identifier not in seen]
     if missing or len(seen) != len(expected):
-        raise vd.SetupError("mermaid checker returned incomplete results")
+        raise SetupError("mermaid checker returned incomplete results")
     return seen
 
 
 def invoke_checker(diagrams: Sequence[dict[str, Any]]) -> bytes:
     node = shutil.which("node")
     if not node:
-        raise vd.SetupError("Node.js executable not found")
+        raise SetupError("Node.js executable not found")
     if not CHECKER_PATH.is_file():
-        raise vd.SetupError("Mermaid checker script not found")
+        raise SetupError("Mermaid checker script not found")
     if not (CHECKER_PATH.parent / "node_modules" / "mermaid").exists():
-        raise vd.SetupError("Mermaid checker dependencies are not installed")
+        raise SetupError("Mermaid checker dependencies are not installed")
 
     payload = json.dumps({"diagrams": list(diagrams)}, ensure_ascii=False).encode("utf-8")
     if len(payload) > MAX_INPUT_BYTES:
-        raise vd.SetupError("Mermaid checker input exceeds size limit")
+        raise SetupError("Mermaid checker input exceeds size limit")
     try:
         completed = subprocess.run(
             [node, str(CHECKER_PATH)],
@@ -153,11 +155,11 @@ def invoke_checker(diagrams: Sequence[dict[str, Any]]) -> bytes:
             cwd=str(CHECKER_PATH.parent),
         )
     except subprocess.TimeoutExpired as exc:
-        raise vd.SetupError("Mermaid checker timed out") from exc
+        raise SetupError("Mermaid checker timed out") from exc
     except OSError as exc:
-        raise vd.SetupError("Mermaid checker could not be started") from exc
+        raise SetupError("Mermaid checker could not be started") from exc
     if completed.returncode != 0:
-        raise vd.SetupError("Mermaid checker failed")
+        raise SetupError("Mermaid checker failed")
     return completed.stdout
 
 
@@ -179,7 +181,7 @@ def check_mermaid(root: Path, files: Sequence[str]) -> vd.CheckResult:
     result.details = f"{len(markdown_files)} Markdown files, {len(diagrams)} Mermaid diagrams"
 
     if len(diagrams) > MAX_DIAGRAMS:
-        raise vd.SetupError("too many Mermaid diagrams to validate")
+        raise SetupError("too many Mermaid diagrams to validate")
 
     pending: list[MermaidDiagram] = []
     for diagram in diagrams:
