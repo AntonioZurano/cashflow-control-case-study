@@ -39,7 +39,7 @@ No se publican aquí duraciones, recuentos de reinicio ni volúmenes de datos de
 | 3 | Faltaba una variable de entorno o un secreto de arranque | Descartada: el fallo apuntaba a un módulo de dependencia, no a configuración |
 | 4 | `npm ci` no completó la instalación tras un timeout de red observado | Confirmada la instalación incompleta; la causa concreta del timeout sigue sin demostrarse |
 | 5 | systemd reiniciaba porque el proceso moría al importar dependencias | Confirmada |
-| 6 | El helper de despliegue comunicó un falso PASS | Confirmada la identificación del defecto; la corrección del helper está en desarrollo |
+| 6 | El helper de despliegue comunicó un falso PASS | Confirmada la identificación del defecto; en el momento del incidente la corrección aún no estaba publicada |
 
 ## 5. Estrategia de diagnóstico
 
@@ -89,9 +89,9 @@ Durante el análisis posterior se identificó el defecto de un **falso PASS**: e
 
 La explicación conceptual, sin publicar el código privado, es un comportamiento de Bash. Una función invocada como condición de `if !` puede ejecutar sus comandos con `errexit` desactivado. Si los errores no se propagan de forma explícita, un comando posterior satisfactorio puede ocultar un fallo anterior. En ese escenario, `npm ci` o una comprobación de salud podían fallar y, aun así, la función devolver éxito porque un paso posterior terminaba bien. El helper comunicaba entonces PASS.
 
-Ese hallazgo explica por qué el fallo llegó al arranque del servicio en lugar de detenerse en la fase de instalación. La **corrección del helper está en desarrollo** para la versión documentada. Este documento **no** afirma que esa corrección esté implementada, fusionada ni publicada.
+Ese hallazgo explica por qué el fallo llegó al arranque del servicio en lugar de detenerse en la fase de instalación. En el momento del incidente, la corrección del helper **aún no estaba publicada**. El criterio operativo de entonces seguía siendo humano: no dar por actualizado un entorno si la instalación de dependencias no había terminado de forma explícita y el servicio no había arrancado de manera estable.
 
-Hasta que esa mejora se publique y se valide, el criterio operativo sigue siendo humano: no dar por actualizado un entorno si la instalación de dependencias no ha terminado de forma explícita y el servicio no ha arrancado de manera estable.
+Posteriormente, el helper se corrigió y esa corrección se publicó y desplegó en **v3.3.1**. El seguimiento se describe al final de este documento. Los hechos de las secciones anteriores no se reescriben.
 
 ## 10. Por qué no se hizo rollback ni restore
 
@@ -107,7 +107,7 @@ Restaurar las bases habría añadido riesgo sin corregir `MODULE_NOT_FOUND`. La 
 
 ## 11. Riesgos residuales
 
-* Un nuevo corte de red durante `npm ci` puede repetir el patrón mientras el helper no falle de forma inequívoca ante una instalación incompleta.
+* En v3.3.0, un nuevo corte de red durante `npm ci` podía repetir el patrón mientras el helper no fallara de forma inequívoca ante una instalación incompleta.
 * La causa concreta del timeout de red observado sigue sin demostrarse.
 * `MODULE_NOT_FOUND` también puede deberse a un empaquetado incorrecto; hay que confirmar que el módulo ausente pertenece a dependencias y que un `npm ci` limpio lo resuelve.
 * systemd oculta la causa si solo se observa el bucle de reinicios y no el diario.
@@ -128,6 +128,16 @@ Restaurar las bases habría añadido riesgo sin corregir `MODULE_NOT_FOUND`. La 
 * Mantener `npm ci` como instalación reproducible y no continuar el despliegue si no termina con éxito.
 * Consultar `journalctl` ante cualquier reinicio repetido antes de tocar las bases de datos.
 * Conservar backup SQLite validado y restore como red de seguridad, usándolos solo cuando la integridad lo exija y con autorización explícita.
-* Completar y revisar la corrección **en desarrollo** del falso PASS del helper de despliegue.
+* Conservar la corrección del falso PASS publicada y desplegada en v3.3.1, sin reescribir este incidente como si hubiera ocurrido en esa versión.
 * Seguir documentando Windows como pendiente de validación, sin extrapolar este caso a ese entorno.
 * No publicar en el caso de estudio rutas, unidades, usuarios ni extractos originales del entorno real.
+
+## 14. Seguimiento posterior — v3.3.1
+
+Tras el incidente histórico de v3.3.0, la corrección del helper se publicó y desplegó en **v3.3.1**. Esa release de mantenimiento no cambia la funcionalidad empresarial, la API, el esquema SQLite ni las dependencias respecto a v3.3.0.
+
+El helper publicado propaga los fallos de las fases obligatorias y no comunica un falso PASS ni éxito de metadata cuando una de esas fases falla. Incorpora reintentos limitados ante errores transitorios de npm dentro de un presupuesto compartido. Un timeout se supervisa sobre el grupo de procesos y termina con salida 124. La validación comprueba la estabilidad del servicio. Los diagnósticos de fallo se redactan. El rollback de código no restaura SQLite automáticamente.
+
+El despliegue documentado de v3.3.1, según evidencia del operador, comenzó con el helper instalado de v3.3.0. La instalación, el build y el arranque finalizaron correctamente; después se validó el helper nuevo. Ese despliegue satisfactorio no reprodujo un fallo real de npm. El camino de fallo se validó solo en un entorno aislado con datos sintéticos. No se afirma QA humana de interfaz para v3.3.1. Windows permanece pendiente de validación.
+
+Este seguimiento no convierte el incidente de v3.3.0 en un hecho de v3.3.1.

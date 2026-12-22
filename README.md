@@ -5,7 +5,7 @@
 
 Cashflow Control es una aplicación interna de gestión de caja y tesorería que permite registrar, clasificar, importar y analizar movimientos financieros en un entorno controlado.
 
-Este caso de estudio describe Cashflow Control **v3.3.0**, publicado el **19/12/2026** y desplegado en un entorno Ubuntu el **20/12/2026**. La documentación se refiere a esa versión y no constituye una comprobación en tiempo real del servidor. Las capacidades de **v3.2.0** (entre ellas la edición secuencial de movimientos) se conservan.
+Este caso de estudio describe Cashflow Control **v3.3.1**, publicado el **22/12/2026** y desplegado en un entorno Ubuntu el **22/12/2026**. La documentación se refiere a esa versión, recoge evidencia proporcionada por el operador y no constituye una inspección independiente del servidor ni una comprobación en tiempo real. Las capacidades de **v3.3.0** y de **v3.2.0** (entre ellas la edición secuencial de movimientos) se conservan.
 
 ![Dashboard de demostración](assets/screenshots/dashboard-demo.svg)
 
@@ -29,7 +29,7 @@ La aplicación está en uso en un entorno real controlado. El código permanece 
 | Seguridad | Sesión, RBAC en backend y validación de parámetros |
 | Calidad | Vitest 4, Playwright (e2e), scripts de comprobación y GitHub Actions en el repositorio privado |
 | Git | Ramas `feature` / `fix` / `docs`, integración en `development` y promoción a `main` |
-| Despliegue | Ubuntu + systemd: **v3.3.0** publicada el 19/12/2026 y desplegada el 20/12/2026 (documentado); Windows pendiente de validación |
+| Despliegue | Ubuntu + systemd: **v3.3.1** publicada y desplegada el 22/12/2026 (documentado; evidencia del operador); Windows pendiente de validación |
 | Diagnóstico | Reproducción con fixtures, causa raíz confirmada en importación CSV, regresión automatizada y recuperación de un despliegue con dependencias incompletas |
 | IA | Apoyo para análisis y pruebas; revisión humana del diff y de las pruebas |
 
@@ -63,7 +63,7 @@ Al clasificar o revisar muchos apuntes, volver constantemente a la lista interru
 
 Si el formulario tiene cambios sin guardar, la aplicación pide confirmación antes de navegar o cancelar. Tras un guardado correcto se permanece en modo edición, listo para el siguiente elemento. Los controles son botones reales, con estado deshabilitado en los extremos de la lista y una región en vivo que comunica la posición en el contexto.
 
-Esta capacidad forma parte del **código publicado en v3.2.0** y se conserva en **v3.3.0**. Existen pruebas e2e orientadas a esta navegación y a la protección de cambios sin guardar; no se publican aquí resultados numéricos de ejecuciones concretas.
+Esta capacidad forma parte del **código publicado en v3.2.0** y se conserva en **v3.3.0** y **v3.3.1**. Existen pruebas e2e orientadas a esta navegación y a la protección de cambios sin guardar; no se publican aquí resultados numéricos de ejecuciones concretas.
 
 ### Mantenimiento y endurecimiento (v3.3.0)
 
@@ -76,6 +76,23 @@ La versión **v3.3.0** es una release de mantenimiento sobre la base funcional d
 * Despliegue documentado en **Ubuntu** el 20/12/2026. **Windows** permanece **pendiente de validación**.
 
 La exploración de funciones de inteligencia artificial sigue reservada a una futura **v4.0** y **no** está implementada en v3.3.0.
+
+### Mantenimiento del helper de despliegue (v3.3.1)
+
+La versión **v3.3.1** es una release de mantenimiento sobre la base funcional de v3.3.0. No introduce cambios intencionados de funcionalidad empresarial, de API, de esquema SQLite ni de dependencias respecto a v3.3.0.
+
+El helper Linux publicado en v3.3.1 propaga los errores de las fases requeridas. No comunica PASS ni éxito en la metadata si una fase obligatoria falla. Incorpora reintentos limitados ante errores transitorios de npm dentro de un presupuesto compartido. Un timeout se gestiona sobre el grupo de procesos y termina con salida 124. La validación comprueba la estabilidad del servicio. Los diagnósticos de fallo se redactan, quedan restringidos y tienen retención limitada; un fallo al escribirlos no oculta el error original. El rollback de código no restaura SQLite automáticamente.
+
+Sobre el despliegue documentado de v3.3.1, con evidencia proporcionada por el operador:
+
+* El primer salto comenzó ejecutando el helper instalado de v3.3.0.
+* La instalación de raíz y frontend, el build y el arranque finalizaron correctamente.
+* Después se validó el helper nuevo: servicio, health, bind y dependencias críticas.
+* La integridad estructural y los recuentos se mantuvieron. Eso no equivale a una comparación completa fila por fila.
+* No se afirma QA humana de interfaz para v3.3.1.
+* El despliegue no reprodujo un fallo real de npm. El camino de fallo se probó en un entorno aislado con datos sintéticos.
+
+Este caso de estudio **no** publica identificadores de infraestructura ni afirma una inspección independiente del servidor.
 
 ---
 
@@ -116,12 +133,12 @@ He diseñado y desarrollado el proyecto completo (frontend y backend):
 * Fetch API
 * Chart.js (vendored en el proyecto, sin CDN)
 
-En el código de la versión documentada (**v3.3.0**) no se utilizan React, Next.js, Vue ni frameworks SPA equivalentes.
+En el código de la versión documentada (**v3.3.1**) no se utilizan React, Next.js, Vue ni frameworks SPA equivalentes.
 
 ### Infraestructura y calidad
 
 * Git / GitHub
-* Despliegue documentado: **Ubuntu** con **systemd** (**v3.3.0**, 20/12/2026)
+* Despliegue documentado: **Ubuntu** con **systemd** (**v3.3.1**, 22/12/2026)
 * Opción documentada: Windows 11, PowerShell y NSSM (runbook disponible; validación en Windows **pendiente**)
 * GitHub Actions en el repositorio privado (pruebas unitarias con Vitest 4, comprobaciones, build del frontend y e2e)
 * Cursor y ChatGPT como apoyo (con control humano)
@@ -526,7 +543,7 @@ Caso documentado de recuperación de un despliegue Ubuntu tras una instalación 
 
 ### Automatizadas
 
-* **Vitest 4:** parseo de importes y fechas (incluido sufijo textual de moneda), regresión de importación CSV de tarjeta, agregaciones de balance / dashboard, validación de payload de movimientos, formateadores y agregados de gráficos, entre otras pruebas unitarias del backend y utilidades. En v3.3.0 la suite cubre también la validación previa de backups SQLite y la protección concurrente del último administrador activo.
+* **Vitest 4:** parseo de importes y fechas (incluido sufijo textual de moneda), regresión de importación CSV de tarjeta, agregaciones de balance / dashboard, validación de payload de movimientos, formateadores y agregados de gráficos, entre otras pruebas unitarias del backend y utilidades. Desde v3.3.0 la suite cubre también la validación previa de backups SQLite y la protección concurrente del último administrador activo; esas comprobaciones se conservan en v3.3.1.
 * **Playwright:** recorridos e2e del shell autenticado (acceso, movimientos —incluida la edición secuencial—, dashboard, importación/exportación, administración y comprobaciones de accesibilidad básicas según la suite configurada).
 * **Scripts de comprobación:** flujos de importación, reglas de clasificación, subcategorías y arranque administrativo, ejecutables de forma aislada.
 
@@ -547,7 +564,7 @@ Estas comprobaciones tienen límites explícitos. Mermaid valida la sintaxis y n
 ### Comprobaciones manuales de despliegue
 
 * **Restauración:** ensayada en un entorno aislado con datos sintéticos. Este caso de estudio no atribuye ese ensayo al entorno de producción.
-* **Producción:** comprobaciones de integridad y funcionales. No se atribuyen a producción pruebas de concurrencia, restauración ni ensayos destructivos.
+* **Producción:** las comprobaciones documentadas de v3.3.0 incluyen integridad y confirmación funcional del operador. Para v3.3.1 no se afirma QA humana de interfaz. No se atribuyen a producción pruebas de concurrencia, restauración ni ensayos destructivos.
 * **Incidente de dependencias:** recuperación manual en producción. En ese incidente no se ejecutó rollback ni restore.
 * Login, RBAC, filtros, paginación y exportación en validación humana previa a una promoción.
 
@@ -570,9 +587,9 @@ Estas comprobaciones tienen límites explícitos. Mermaid valida la sintaxis y n
 
 ## Despliegue
 
-* **Ubuntu (despliegue documentado):** **v3.3.0** se publicó el **19/12/2026** y se documentó su despliegue el **20/12/2026** en un entorno Ubuntu con la aplicación gestionada mediante **systemd**, acceso restringido a la red local y procedimiento controlado de actualización. El despliegue previo de **v3.2.0** (noviembre de 2026) permanece como antecedente. La documentación privada registra validación técnica posterior al despliegue y confirmación funcional del operador. Este caso de estudio **no** publica identificadores de infraestructura ni afirma una inspección directa del host.
-* **Incidencia de actualización:** durante una actualización documentada se observó un timeout de red en `npm ci`, una instalación incompleta de dependencias y un bucle de reinicios. La causa concreta del timeout sigue sin demostrarse. La recuperación manual en producción se completó sin rollback ni restauración de las bases. `PRAGMA integrity_check` no se presenta como prueba de igualdad completa de los datos. Detalle anonimizado: [docs/incidents/deployment-dependency-recovery.md](docs/incidents/deployment-dependency-recovery.md). El defecto de falso PASS del helper de despliegue quedó identificado; su corrección está **en desarrollo** y no se presenta aquí como implementada ni publicada.
-* **Alcance de las pruebas en ese entorno:** no se afirma aquí que se haya ejecutado una batería completa de pruebas humanas sobre el entorno de producción.
+* **Ubuntu (despliegue documentado):** **v3.3.1** se publicó el **22/12/2026** y se documentó su despliegue el **22/12/2026** en un entorno Ubuntu con la aplicación gestionada mediante **systemd**, acceso restringido a la red local y procedimiento controlado de actualización. La evidencia procede del operador. El primer salto comenzó con el helper instalado de v3.3.0; la instalación, el build y el arranque finalizaron correctamente y después se validó el helper nuevo. No se afirma QA humana de interfaz para v3.3.1. El despliegue previo de **v3.3.0** (publicado el 19/12/2026 y desplegado el 20/12/2026, con incidente recuperado) y el de **v3.2.0** (noviembre de 2026) permanecen como antecedentes. Este caso de estudio **no** publica identificadores de infraestructura ni afirma una inspección independiente del servidor.
+* **Incidencia de actualización:** durante la actualización documentada de v3.3.0 se observó un timeout de red en `npm ci`, una instalación incompleta de dependencias y un bucle de reinicios. La causa concreta del timeout sigue sin demostrarse. La recuperación manual en producción se completó sin rollback ni restauración de las bases. `PRAGMA integrity_check` no se presenta como prueba de igualdad completa de los datos. Detalle anonimizado: [docs/incidents/deployment-dependency-recovery.md](docs/incidents/deployment-dependency-recovery.md). El defecto de falso PASS del helper de despliegue quedó identificado en ese análisis; su corrección se publicó y desplegó después en **v3.3.1**.
+* **Alcance de las pruebas en ese entorno:** no se afirma aquí que se haya ejecutado una batería completa de pruebas humanas sobre el entorno de producción. El despliegue de v3.3.1 no reprodujo un fallo real de npm; el camino de fallo se validó en un entorno aislado con datos sintéticos.
 * **Windows:** opción documentada con PowerShell y NSSM; la validación en ese entorno permanece **pendiente**.
 
 ---
@@ -655,7 +672,7 @@ La autorización actual en Node.js debería revisarse para combinarse con polít
 | `strftime('%Y-%m', …)` | `DATE_TRUNC('month', …)` |
 | Servicio en red local | Despliegue web controlado |
 
-En el código de la versión documentada (**v3.3.0**), Cashflow Control **no** utiliza Next.js, Supabase, PostgreSQL, Tailwind, shadcn/ui, Vercel ni RLS.
+En el código de la versión documentada (**v3.3.1**), Cashflow Control **no** utiliza Next.js, Supabase, PostgreSQL, Tailwind, shadcn/ui, Vercel ni RLS.
 
 ---
 
@@ -670,7 +687,6 @@ En el código de la versión documentada (**v3.3.0**), Cashflow Control **no** u
 * TypeScript: evaluación futura / decisión diferida (no hay compromiso de migración en la versión documentada).
 * Trazabilidad administrativa aún mejorable.
 * Validación en Windows pendiente.
-* Corrección del falso PASS del helper de despliegue ante una instalación incompleta de dependencias: **en desarrollo**, no presentada como publicada.
 
 ---
 
@@ -683,12 +699,12 @@ En el código de la versión documentada (**v3.3.0**), Cashflow Control **no** u
 * Evaluación de transacción por lote de importación.
 * Índices adicionales por fecha/canal tras medir el plan de consultas.
 * Evaluación futura de TypeScript (decisión diferida).
-* Mejora del proceso de despliegue y actualización, incluida la corrección **en desarrollo** del falso PASS detectado cuando `npm ci` no completa la instalación.
+* Mejora continua del proceso de despliegue y actualización.
 * Validación pendiente del despliegue en Windows.
 * Evaluación futura de PostgreSQL si cambian concurrencia o multiempresa.
-* Exploración de funciones de inteligencia artificial en una futura versión **4.0** (intención de evolución; **no implementada** en v3.3.0).
+* Exploración de funciones de inteligencia artificial en una futura versión **4.0** (intención de evolución; **no implementada** en v3.3.1).
 
-El shell con **Astro estático** y la **edición secuencial de movimientos** ya forman parte de la versión publicada documentada aquí. Norma 43 (importación y exportación) **ya está implementada**. La validación previa de backups SQLite y la protección concurrente del último administrador activo forman parte de **v3.3.0**.
+El shell con **Astro estático** y la **edición secuencial de movimientos** ya forman parte de la versión publicada documentada aquí. Norma 43 (importación y exportación) **ya está implementada**. La validación previa de backups SQLite y la protección concurrente del último administrador activo se incorporaron en **v3.3.0** y se conservan en **v3.3.1**. La corrección del falso PASS del helper de despliegue forma parte de **v3.3.1**.
 
 ---
 
