@@ -1,5 +1,8 @@
 # Cashflow Control — Caso de estudio
 
+[![Documentation CI](https://github.com/AntonioZurano/cashflow-control-case-study/actions/workflows/docs-ci.yml/badge.svg)](https://github.com/AntonioZurano/cashflow-control-case-study/actions/workflows/docs-ci.yml)
+[![CodeQL](https://github.com/AntonioZurano/cashflow-control-case-study/actions/workflows/codeql.yml/badge.svg)](https://github.com/AntonioZurano/cashflow-control-case-study/actions/workflows/codeql.yml)
+
 Cashflow Control es una aplicación interna de gestión de caja y tesorería que permite registrar, clasificar, importar y analizar movimientos financieros en un entorno controlado.
 
 Este caso de estudio describe Cashflow Control **v3.3.0**, publicado el **19/12/2026** y desplegado en un entorno Ubuntu el **20/12/2026**. La documentación se refiere a esa versión y no constituye una comprobación en tiempo real del servidor. Las capacidades de **v3.2.0** (entre ellas la edición secuencial de movimientos) se conservan.
@@ -527,9 +530,19 @@ Caso documentado de recuperación de un despliegue Ubuntu tras una instalación 
 * **Playwright:** recorridos e2e del shell autenticado (acceso, movimientos —incluida la edición secuencial—, dashboard, importación/exportación, administración y comprobaciones de accesibilidad básicas según la suite configurada).
 * **Scripts de comprobación:** flujos de importación, reglas de clasificación, subcategorías y arranque administrativo, ejecutables de forma aislada.
 
-### GitHub Actions
+### GitHub Actions del repositorio privado
 
 En el repositorio privado, la integración continua ejecuta, entre otras tareas: análisis sintáctico de scripts de despliegue, `npm test` (Vitest 4), scripts de comprobación, build del frontend Astro y la suite Playwright sobre Chromium. Este caso de estudio **no enlaza** ese workflow ni afirma el resultado de una ejecución concreta en el momento de la lectura.
+
+### Validación del repositorio público
+
+Las pruebas de la sección anterior corresponden a la aplicación privada. Este repositorio público valida únicamente su propia documentación y las herramientas auxiliares que la revisan. No ejecuta el código ni las pruebas del producto privado.
+
+**Documentation CI** comprueba las pruebas de los validadores documentales, los enlaces y las anclas internas, los archivos SVG, el ejemplo CSV, la privacidad y los patrones de secretos, la sintaxis Mermaid, Markdownlint y la sintaxis de los workflows mediante actionlint.
+
+**CodeQL** analiza los workflows de GitHub Actions, el código Python de los validadores y el JavaScript/TypeScript del comprobador Mermaid.
+
+Estas comprobaciones tienen límites explícitos. Mermaid valida la sintaxis y no el aspecto visual renderizado. Los controles de privacidad son una primera barrera, no un sanitizador completo. Los badges de la cabecera muestran el estado de estos workflows y no certifican el despliegue de producción.
 
 ### Comprobaciones manuales de despliegue
 
