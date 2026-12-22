@@ -5,27 +5,27 @@
 
 ## Contexto
 
-CashFlow Control es una herramienta interna de tesoreria que se ejecuta en una red local, con un volumen de datos controlado y un numero limitado de usuarios concurrentes. Se necesitaba una base relacional fiable, sencilla de respaldar y sin operar un servidor de base de datos adicional.
+Cashflow Control es una herramienta interna de tesorería que se ejecuta en una red local, con un volumen de datos controlado y un número limitado de usuarios concurrentes. Se necesitaba una base relacional fiable, sencilla de respaldar y sin operar un servidor de base de datos adicional.
 
-## Decision
+## Decisión
 
-Utilizar SQLite como motor de persistencia principal, con el archivo de datos fuera del repositorio y copias de seguridad basadas en el propio fichero.
+Utilizar SQLite como motor de persistencia principal, con el archivo de datos fuera del repositorio y copias de seguridad basadas en el propio fichero. En la versión documentada **v3.3.0**, esas copias se someten a una validación previa de integridad y compatibilidad mínima del esquema antes de tratarlas como restore utilizable. Esa validación reduce el riesgo, pero no identifica de forma infalible cualquier backup. La restauración de datos es un procedimiento separado del rollback de código y requiere autorización explícita; no se ejecuta de forma automática ante un fallo de instalación o de código.
 
 ## Consecuencias positivas
 
-* Despliegue con un unico proceso Node.js.
-* Copias y restauraciones operativamente simples.
-* SQL relacional real (joins, agregaciones, indices, restricciones CHECK).
+* Despliegue con un único proceso Node.js.
+* Copias y restauraciones operativamente simples, con validación previa del fichero de backup.
+* SQL relacional real (joins, agregaciones, índices, restricciones CHECK).
 * Menor superficie operativa frente a un PostgreSQL autoalojado en la fase inicial.
 
 ## Consecuencias negativas
 
-* Concurrencia de escritura mas limitada que en un servidor cliente/servidor.
-* Escalado horizontal y multiempresa no son el foco del diseno actual.
+* Concurrencia de escritura más limitada que en un servidor cliente/servidor.
+* Escalado horizontal y multiempresa no son el foco del diseño actual.
 * Observabilidad y migraciones exigen disciplina propia (esquema aplicado al arranque).
 
 ## Alternativas consideradas
 
-* PostgreSQL desde el inicio: mas capacidad, mas operaciones.
-* Solo hojas de calculo: insuficiente para RBAC, importaciones y auditoria operativa.
+* PostgreSQL desde el inicio: más capacidad, más operaciones.
+* Solo hojas de cálculo: insuficiente para RBAC, importaciones y auditoría operativa.
 * SaaS externo: incompatible con el requisito de datos en infraestructura controlada.

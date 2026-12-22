@@ -1,58 +1,59 @@
 # Flujo de trabajo con Git
 
-CashFlow Control (repositorio privado de produccion) y este caso de estudio publico comparten la misma disciplina de ramas, aunque este repositorio solo documenta el producto.
+Cashflow Control (repositorio privado de producción) y este caso de estudio público comparten la misma disciplina de ramas, aunque este repositorio solo documenta el producto.
 
-## Proposito de las ramas
+## Propósito de las ramas
 
-| Rama | Proposito |
+| Rama | Propósito |
 | ---- | --------- |
-| `main` | Versiones estables listas para publicacion o, en el privado, para despliegue |
-| `development` | Integracion y validacion antes de promover a `main` |
+| `main` | Versiones estables listas para publicación o, en el privado, para despliegue |
+| `development` | Integración y validación antes de promover a `main` |
 | `feature/*` | Nuevas funcionalidades acotadas |
 | `fix/*` | Correcciones de errores (ejemplo: incidencia CSV de tarjeta) |
-| `docs/*` | Mejoras documentales sin cambiar comportamiento de produccion |
+| `docs/*` | Mejoras documentales sin cambiar comportamiento de producción |
 
 ## Ciclo habitual
 
 ```text
 issue
   ↓
-docs/sql-and-technical-evidence   (o feature/* / fix/*)
+docs/*   (o feature/* / fix/*)
   ↓
 pull request hacia development
   ↓
-revision y validacion
+revisión y validación
   ↓
 merge en development
   ↓
-preparacion de release
+promoción controlada a main
   ↓
-merge controlado en main
+(en el privado) release/tag y despliegue controlado
 ```
 
-## Buenas practicas aplicadas
+## Buenas prácticas aplicadas
 
 1. No trabajar directamente sobre `main`.
 2. Revisar el diff completo antes de abrir la PR.
 3. Ejecutar pruebas relevantes (Vitest / scripts / checklist manual) antes del merge.
-4. En el privado: versionado SemVer y despliegue solo desde `main`.
-5. Rollback: restaurar backup SQLite previo al despliegue y revertir el servicio si hace falta.
-6. Proteger produccion: sin cambios de version, tags o restore sin decision humana explicita.
+4. En el privado: versionado SemVer y despliegue solo desde un tag publicado a partir de `main`.
+5. Rollback de código: revertir la versión o el servicio de forma independiente de la base de datos. Un fallo de instalación o de código no dispara una restauración automática de datos.
+6. Restauración de SQLite: procedimiento separado, solo con autorización humana explícita. En v3.3.0 las copias pasan una validación previa de integridad y compatibilidad mínima del esquema antes de considerarse utilizables. Esa validación no identifica de forma infalible cualquier backup. Un incidente de dependencias incompletas puede resolverse sin rollback ni restore si las bases permanecen íntegras; ver [docs/incidents/deployment-dependency-recovery.md](incidents/deployment-dependency-recovery.md).
+7. Proteger producción: sin cambios de versión, tags, rollback o restore sin decisión humana explícita.
 
-## Evidencia de esta mejora documental
+## Evidencia histórica (ejemplo)
 
-Esta propia ampliacion del caso de estudio sigue el flujo anterior:
+Ejemplo **histórico** de una ampliación documental temprana de este repositorio público (no es la rama activa actual):
 
 | Paso | Evidencia |
 | ---- | --------- |
-| Issue publica | Document SQL knowledge and technical decision-making |
+| Issue pública | Document SQL knowledge and technical decision-making |
 | Rama | `docs/sql-and-technical-evidence` (desde `development`) |
-| Commits pequenos | Reorganizacion README, modelo, SQL, incidencia CSV, API/ADR, PostgreSQL |
-| Pull request | Hacia `development`, sin merge automatico |
-| Checklist | Validacion de secretos, enlaces, Mermaid y afirmaciones verificadas |
+| Commits pequeños | Reorganización README, modelo, SQL, incidencia CSV, API/ADR, PostgreSQL |
+| Pull request | Hacia `development`, sin merge automático |
+| Checklist | Validación de secretos, enlaces, Mermaid y afirmaciones verificadas |
 
-## Proteccion de produccion
+## Protección de producción
 
-* El codigo de CashFlow Control no se modifica desde este repositorio.
-* No se crean tags ni releases de la aplicacion privada desde el caso de estudio.
-* Los agentes de IA no autorizan despliegues ni cambios de version por si solos.
+* El código de Cashflow Control no se modifica desde este repositorio.
+* No se crean tags ni releases de la aplicación privada desde el caso de estudio.
+* Los agentes de IA no autorizan despliegues ni cambios de versión por sí solos.
