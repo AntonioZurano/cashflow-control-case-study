@@ -1,6 +1,6 @@
 # Visión general de la API (anonimizada)
 
-Descripción **conceptual** de capacidades, métodos HTTP y permisos de Cashflow Control, contrastada con la versión publicada de referencia (**v3.3.0**, publicada el 19/12/2026). **No** es un contrato de API ni un mapa de rutas ejecutables: el código de producción permanece privado y las rutas reales no se publican aquí. Las capacidades de **v3.2.0** se conservan.
+Descripción **conceptual** de capacidades, métodos HTTP y permisos de Cashflow Control, contrastada con la versión publicada de referencia (**v3.3.1**, publicada el 22/12/2026). **No** es un contrato de API ni un mapa de rutas ejecutables: el código de producción permanece privado y las rutas reales no se publican aquí. La API no cambió respecto a **v3.3.0**. Las capacidades de **v3.3.0** y de **v3.2.0** se conservan.
 
 Autenticación: sesión por cookie tras un `POST` de inicio de sesión bajo el grupo de autenticación. Roles verificados en backend: `user` y `admin`.
 
@@ -25,7 +25,7 @@ Autenticación: sesión por cookie tras un `POST` de inicio de sesión bajo el g
 
 La protección no depende de ocultar botones en el frontend: el middleware comprueba sesión y rol antes de ejecutar la operación.
 
-En **v3.3.0**, la gestión de usuarios incluye una **protección concurrente del último administrador activo**: cubre operaciones administrativas concurrentes sobre la misma base SQLite y rechaza las que, de forma aislada o simultánea, dejarían el sistema sin ningún administrador activo. La descarga o restauración de una copia SQLite permanece restringida a administradores. Antes del reemplazo se aplica una **validación previa** de integridad y compatibilidad mínima del esquema; esa comprobación no identifica de forma infalible cualquier backup.
+En **v3.3.0**, la gestión de usuarios incorporó una **protección concurrente del último administrador activo**: cubre operaciones administrativas concurrentes sobre la misma base SQLite y rechaza las que, de forma aislada o simultánea, dejarían el sistema sin ningún administrador activo. La descarga o restauración de una copia SQLite permanece restringida a administradores. Antes del reemplazo se aplica una **validación previa** de integridad y compatibilidad mínima del esquema; esa comprobación no identifica de forma infalible cualquier backup. Estas garantías se conservan en **v3.3.1**.
 
 ## Flujo de una petición protegida
 
@@ -141,4 +141,4 @@ Efectos secundarios típicos: creación de movimientos, posible alta automática
 * Filtros y paginación coherentes entre listado y `COUNT`.
 * Importación CSV con importes y fechas límite (Vitest 4).
 * Exportación sin `LIMIT`/`OFFSET`.
-* Backup y restore, incluida la validación previa de copias SQLite por integridad y compatibilidad mínima del esquema: contemplados en la estrategia de pruebas automatizadas y en un ensayo de restauración en entorno aislado con datos sintéticos. El restore es un procedimiento separado del rollback de código y requiere autorización explícita. No se atribuyen a producción pruebas de concurrencia, restauración ni ensayos destructivos. No se afirma aquí el estado actual del servidor ni se publican resultados de una ejecución concreta del despliegue documentado de v3.3.0 en Ubuntu (20/12/2026).
+* Backup y restore, incluida la validación previa de copias SQLite por integridad y compatibilidad mínima del esquema: contemplados en la estrategia de pruebas automatizadas y en un ensayo de restauración en entorno aislado con datos sintéticos. El restore es un procedimiento separado del rollback de código y requiere autorización explícita. No se atribuyen a producción ensayos de restore, pruebas de concurrencia, pruebas destructivas, QA humana de interfaz ni una comparación completa de los datos. No se afirma aquí el estado actual del servidor ni se publican resultados de una ejecución concreta del despliegue histórico de v3.3.0 en Ubuntu (20/12/2026) ni del despliegue documentado de v3.3.1 en Ubuntu (22/12/2026).

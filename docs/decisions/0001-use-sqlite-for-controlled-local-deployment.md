@@ -9,7 +9,7 @@ Cashflow Control es una herramienta interna de tesorería que se ejecuta en una 
 
 ## Decisión
 
-Utilizar SQLite como motor de persistencia principal, con el archivo de datos fuera del repositorio y copias de seguridad basadas en el propio fichero. En la versión documentada **v3.3.0**, esas copias se someten a una validación previa de integridad y compatibilidad mínima del esquema antes de tratarlas como restore utilizable. Esa validación reduce el riesgo, pero no identifica de forma infalible cualquier backup. La restauración de datos es un procedimiento separado del rollback de código y requiere autorización explícita; no se ejecuta de forma automática ante un fallo de instalación o de código.
+Utilizar SQLite como motor de persistencia principal, con el archivo de datos fuera del repositorio y copias de seguridad basadas en el propio fichero. En la versión documentada **v3.3.1**, esas copias se someten a una validación previa de integridad y compatibilidad mínima del esquema antes de tratarlas como restore utilizable. Esa garantía se incorporó en **v3.3.0** y se conserva en **v3.3.1**. La validación reduce el riesgo, pero no identifica de forma infalible cualquier backup; `PRAGMA integrity_check` informa de integridad estructural y no demuestra igualdad completa de los datos. La restauración de datos es un procedimiento separado del rollback de código y requiere autorización humana explícita; no se ejecuta de forma automática ante un fallo de instalación o de código.
 
 ## Consecuencias positivas
 

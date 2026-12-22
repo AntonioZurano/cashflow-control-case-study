@@ -37,7 +37,7 @@ promoción controlada a main
 3. Ejecutar pruebas relevantes (Vitest / scripts / checklist manual) antes del merge.
 4. En el privado: versionado SemVer y despliegue solo desde un tag publicado a partir de `main`.
 5. Rollback de código: revertir la versión o el servicio de forma independiente de la base de datos. Un fallo de instalación o de código no dispara una restauración automática de datos.
-6. Restauración de SQLite: procedimiento separado, solo con autorización humana explícita. En v3.3.0 las copias pasan una validación previa de integridad y compatibilidad mínima del esquema antes de considerarse utilizables. Esa validación no identifica de forma infalible cualquier backup. Un incidente de dependencias incompletas puede resolverse sin rollback ni restore si las bases permanecen íntegras; ver [docs/incidents/deployment-dependency-recovery.md](incidents/deployment-dependency-recovery.md).
+6. Restauración de SQLite: procedimiento separado, solo con autorización humana explícita. Desde v3.3.0 las copias pasan una validación previa de integridad y compatibilidad mínima del esquema antes de considerarse utilizables; v3.3.1 conserva esa validación. Esa comprobación no identifica de forma infalible cualquier backup. El helper de despliegue corregido está publicado y desplegado en v3.3.1. El incidente de dependencias incompletas de v3.3.0 se resolvió sin rollback ni restore porque las bases permanecieron íntegras; ver [docs/incidents/deployment-dependency-recovery.md](incidents/deployment-dependency-recovery.md). Un fallo de instalación no dispara un restore automático.
 7. Proteger producción: sin cambios de versión, tags, rollback o restore sin decisión humana explícita.
 
 ## Evidencia histórica (ejemplo)
